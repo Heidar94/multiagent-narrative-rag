@@ -1,0 +1,62 @@
+# =====================================
+# Datos y Resultados de Análisis
+# =====================================
+# Ignorar el contenido de data/ y eda_results/
+data/*
+!data/.gitkeep
+
+eda_results/*
+!eda_results/.gitkeep
+
+# Recursos pesados (XML de 436MB y comprimidos que superan el límite de GitHub)
+recursos/*.xml
+recursos/*.7z
+recursos/*.zip
+
+# Bases de datos vectoriales y cachés de embeddings
+chroma_db/
+vector_store/
+*.index
+
+# =====================================
+# Entorno de Python y Cachés
+# =====================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Entornos virtuales
+venv/
+.venv/
+env/
+ENV/
+
+# Jupyter Notebooks checkpoints
+.ipynb_checkpoints/
+
+# Configuraciones de entorno y credenciales
+.env
+.env.local
+
+# IDEs y Editores
+.vscode/
+.idea/
+*.swp
+*.swo
