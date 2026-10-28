@@ -1,25 +1,29 @@
+# Entorno de referencia: conda env "TFM", Python 3.12, Windows, RTX 4070.
+# Versiones probadas (los 36 tests pasan). Usa ==; sube versiones solo tras volver a pasar los tests.
+
 # Núcleo (extracción, grafo, agentes, evaluación)
-mwparserfromhell>=0.6
-networkx>=3.1
-pyyaml>=6.0
-requests>=2.31
-numpy>=1.24
-pandas>=2.0
-scipy>=1.11
-tqdm>=4.65
-matplotlib>=3.7
-seaborn>=0.12
+mwparserfromhell==0.7.2
+networkx==3.6.1
+PyYAML==6.0.3
+requests==2.34.2
+numpy==2.5.4
+pandas==3.1.0
+scipy==1.18.1
+tqdm==4.70.1
+matplotlib==3.11.2
+seaborn==0.13.2
 
 # Orquestación
-langgraph>=0.2
+langgraph==1.2.18
 
 # Recuperación
-sentence-transformers>=3.0      # BGE-M3 (BAAI/bge-m3)
-chromadb>=0.5                   # búsqueda densa
-qdrant-client>=1.10             # búsqueda híbrida (densa + dispersa)
+sentence-transformers==6.2.0    # BGE-M3 (BAAI/bge-m3)
+chromadb==1.5.9                 # búsqueda densa
+qdrant-client==1.20.0           # búsqueda híbrida (densa + dispersa)
 
-# Estadística adicional opcional (la v1 usa scipy; pingouin si quieres más tests)
-# pingouin>=0.5
+# PyTorch NO va aquí: instálalo antes con CUDA (si no, pip pone la versión de CPU):
+#   pip install torch --index-url https://download.pytorch.org/whl/cu128
+# Referencia: torch==2.11.0+cu128
 
 # Desarrollo
-pytest>=7.4
+pytest==9.2.0
