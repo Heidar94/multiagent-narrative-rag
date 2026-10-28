@@ -154,6 +154,17 @@ def chunk_subpage(rec: dict, parent_debut: int, max_words: int = 220) -> list[Ch
     return chunks
 
 
+def _unique_ids(chunks: Iterable[Chunk]) -> Iterator[Chunk]:
+    """Garantiza ids únicos (los slugs de sección truncados pueden colisionar)."""
+    seen: dict[str, int] = {}
+    for c in chunks:
+        n = seen.get(c.id, 0)
+        seen[c.id] = n + 1
+        if n:
+            c.id = f"{c.id}~{n}"
+        yield c
+
+
 def build_chunks(
     articles: Iterable[dict],
     entity_sections: Iterable[str] = ("appearance", "personality"),
@@ -161,6 +172,10 @@ def build_chunks(
     max_words: int = 220,
 ) -> Iterator[Chunk]:
     """Genera todos los chunks canon. Requiere el JSONL completo (necesita el debut del padre)."""
+    yield from _unique_ids(_build_chunks(articles, entity_sections, entity_subpages, max_words))
+
+
+def _build_chunks(articles, entity_sections, entity_subpages, max_words) -> Iterator[Chunk]:
     articles = list(articles)
     debut: dict[str, int] = {}
     for r in articles:

@@ -50,7 +50,8 @@ class SentenceTransformerEmbedder:
         self.model = SentenceTransformer(model_name, device=device)
         self.model.max_seq_length = max_seq_length
         self.batch_size = batch_size
-        self.dim = self.model.get_sentence_embedding_dimension()
+        getter = getattr(self.model, "get_embedding_dimension", None) or self.model.get_sentence_embedding_dimension
+        self.dim = getter()
 
     def encode(self, texts: list[str]) -> list[list[float]]:
         vecs = self.model.encode(texts, batch_size=self.batch_size, normalize_embeddings=True,

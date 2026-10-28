@@ -103,3 +103,13 @@ def test_split_sections_paths():
     md = "intro\n\n## A\nbody a\n\n### B\nbody b\n\n## C\nbody c"
     secs = split_sections(md)
     assert [s["path"] for s in secs] == ["", "A", "A > B", "C"]
+
+
+def test_chunk_ids_unique_even_when_slugs_collide():
+    big = "Texto de la sección con bastante contenido para superar el filtro. " * 3
+    md = "## Appearance\n" + big + "\n\n### After the Timeskip A\n" + big + "\n\n### After the Timeskip B\n" + big
+    rec = {"id": "9", "title": "X", "kind": "character", "canon": True, "text": md,
+           "infobox": {"debut_chapter": 1}, "chapter": None, "parent": None}
+    chunks = list(build_chunks([rec], ["appearance"], [], 40))
+    ids = [c.id for c in chunks]
+    assert len(chunks) >= 3 and len(set(ids)) == len(ids)

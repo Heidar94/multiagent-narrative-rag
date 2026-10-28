@@ -59,7 +59,7 @@ def run_pilot(cfg: dict, profiles: list[str], out_csv: str | Path) -> list[dict]
                    "tokens_s": 0.0, "completion_tokens": 0, "seconds": 0.0, "vram_mb": None, "error": ""}
             try:
                 resp = client.chat([{"role": "user", "content": _PROMPT.format(premisa=premise)}],
-                                   temperature=0.4, max_tokens=1500)
+                                   temperature=0.4, max_tokens=2500)
                 row["completion_tokens"] = resp.completion_tokens
                 row["seconds"] = round(resp.seconds, 2)
                 row["tokens_s"] = round(resp.completion_tokens / resp.seconds, 1) if resp.seconds else 0.0

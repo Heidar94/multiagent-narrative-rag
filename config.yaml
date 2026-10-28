@@ -28,25 +28,26 @@ llm:
   judge: gemma            # perfil del juez (modelo distinto al generador)
   profiles:
     qwen:
-      model: qwen3.5-9b
+      model: qwen/qwen3.5-9b
       temperature: 0.7
       max_tokens: 4096
       # Texto añadido al último mensaje de usuario para desactivar el "razonamiento"
-      # en modelos que lo soportan (p. ej. "/no_think"). Vacío = no se añade nada.
+      # (vacío = nada). En LM Studio Qwen3.5 piensa por defecto y agota max_tokens sin
+      # devolver contenido: se apaga con reasoning_effort "none" (comprobado; "/no_think" no vale).
       reasoning_off_hint: ""
-      extra_body: {}
+      extra_body: {reasoning_effort: none}
     gemma:
-      model: gemma-4-12b-qat
+      model: google/gemma-4-12b-qat
       temperature: 0.7
       max_tokens: 4096
       reasoning_off_hint: ""
-      extra_body: {}
+      extra_body: {reasoning_effort: none}   # sin esto agota max_tokens razonando
     bonsai:
-      model: bonsai-27b
+      model: prism-ml/bonsai-27b
       temperature: 0.7
       max_tokens: 4096
       reasoning_off_hint: ""
-      extra_body: {}
+      extra_body: {reasoning_effort: none}   # sin esto agota max_tokens razonando
 
 # --- Recuperación -----------------------------------------------------------------
 retrieval:
