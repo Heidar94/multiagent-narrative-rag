@@ -1,0 +1,84 @@
+# Configuración del sistema multi-agente + RAG (TFM Jorge Mendoza Ibáñez)
+# Las rutas son relativas a la raíz del repositorio.
+
+paths:
+  xml: recursos/onepiece_pages_current.xml
+  articles: data/onepiece_clean.jsonl
+  metadata_csv: data/articles_metadata.csv
+  redirects: data/redirects.json
+  summary: data/parsing_summary.json
+  chunks: data/chunks.jsonl
+  kg: data/kg.pkl
+  index_dir: data/index
+  voice_cards: data/voice_cards.json
+  kg_overrides: kg_overrides.yaml
+  scenarios: eval/scenarios.jsonl
+  prompts: prompts
+  results: results
+
+# --- LLM (LM Studio, API compatible con OpenAI) ---------------------------------
+# El valor de `model` debe coincidir con el identificador que muestra LM Studio
+# (consúltalo con:  python main.py models). Ajústalo a tu instalación.
+llm:
+  base_url: http://localhost:1234/v1
+  api_key: lm-studio
+  timeout: 900            # s por petición (modelos locales + contexto largo)
+  retries: 2
+  generator: qwen         # perfil usado por todos los agentes (Exp. 1)
+  judge: gemma            # perfil del juez (modelo distinto al generador)
+  profiles:
+    qwen:
+      model: qwen3.5-9b
+      temperature: 0.7
+      max_tokens: 4096
+      # Texto añadido al último mensaje de usuario para desactivar el "razonamiento"
+      # en modelos que lo soportan (p. ej. "/no_think"). Vacío = no se añade nada.
+      reasoning_off_hint: ""
+      extra_body: {}
+    gemma:
+      model: gemma-4-12b-qat
+      temperature: 0.7
+      max_tokens: 4096
+      reasoning_off_hint: ""
+      extra_body: {}
+    bonsai:
+      model: bonsai-27b
+      temperature: 0.7
+      max_tokens: 4096
+      reasoning_off_hint: ""
+      extra_body: {}
+
+# --- Recuperación -----------------------------------------------------------------
+retrieval:
+  backend: chroma          # memory | chroma | qdrant
+  collection: onepiece
+  embedder: BAAI/bge-m3    # "hash" = embedder determinista sin red (pruebas)
+  device: auto             # auto | cuda | cpu  (indexa con LM Studio parado si falta VRAM)
+  batch_size: 16
+  max_seq_length: 512
+  k: 8
+  # Secciones de ficha de personaje que se indexan (las demás contienen spoilers posteriores a N)
+  entity_sections: [appearance, personality]
+  entity_subpages: [personality]
+  chunk_max_words: 220
+
+# --- Agentes -----------------------------------------------------------------------
+agents:
+  max_plan_revisions: 1      # Verificador del plan -> Planificador
+  max_script_revisions: 2    # Revisor -> Guionista
+  recent_chapters: 3         # resúmenes de los últimos N capítulos siempre en el dossier
+  retrieval_k: 8
+  max_entities: 8
+  style_fail_threshold: 2    # nº de ítems de estilo fallidos que fuerzan una revisión
+  archivist_tool_steps: 3
+  use_langgraph: true        # si langgraph no está instalado se usa el ejecutor propio
+
+generation:
+  min_words: 500
+  max_words: 1000
+
+# --- Evaluación ----------------------------------------------------------------------
+eval:
+  max_claims: 15
+  evidence_k: 4
+  seed: 42

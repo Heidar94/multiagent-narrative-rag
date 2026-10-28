@@ -1,0 +1,13 @@
+# Correcciones manuales del grafo de conocimiento.
+# El estado de un personaje en el infobox es el ACTUAL; el capítulo de muerte se estima
+# automáticamente (último capítulo en que aparece en presente). Aquí se fijan los casos
+# que se conocen con certeza o que la heurística resuelve mal.
+# Semántica: un personaje está muerto al terminar el capítulo N si N >= death_chapter.
+# Revisa los valores contra la wiki antes de usarlos en la validación.
+
+death_chapter:
+  Portgas D. Ace: 574
+  Edward Newgate: 576
+
+# Fuerza el capítulo de debut cuando el infobox no lo da o es incorrecto.
+debut_chapter: {}

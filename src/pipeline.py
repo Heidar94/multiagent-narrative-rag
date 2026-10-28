@@ -1,0 +1,170 @@
+"""Pasos de alto nivel del proyecto: datos -> grafo -> índice -> generación -> evaluación."""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+
+from .agents.graph import build_pipeline, run_scenario
+from .agents.state import Deps
+from .baselines.llm_only import run_llm_only
+from .baselines.rag_only import run_rag_only
+from .config import llm_profile, path_of
+from .data.chunker import Chunk, build_chunks
+from .data.summaries import build_chapter_summaries, load_summaries, save_summaries
+from .data.voice_cards import build_voice_cards, load_voice_cards, save_voice_cards
+from .kg.build_graph import build_graph, load_overrides, save_graph
+from .kg.queries import KnowledgeGraph
+from .llm.client import LLMClient
+from .retrieval.embedder import make_embedder
+from .retrieval.index import build_index, open_index
+from .retrieval.search import Retriever
+
+SYSTEMS = ("S0", "S1", "S2")
+
+
+def _log(msg: str) -> None:
+    print(f"[{datetime.now():%H:%M:%S}] {msg}")
+
+
+def load_articles(cfg: dict) -> list[dict]:
+    with open(path_of(cfg, "articles"), encoding="utf-8") as f:
+        return [json.loads(line) for line in f]
+
+
+# --------------------------------------------------------------------------- datos derivados
+def step_build_kg(cfg: dict) -> dict:
+    """Grafo + resúmenes de capítulo + fichas de voz (todo sin LLM)."""
+    articles = load_articles(cfg)
+    with open(path_of(cfg, "redirects"), encoding="utf-8") as f:
+        redirects = json.load(f)
+    g = build_graph(articles, redirects, load_overrides(path_of(cfg, "kg_overrides")))
+    save_graph(g, path_of(cfg, "kg"))
+    summaries = build_chapter_summaries(articles)
+    save_summaries(summaries, path_of(cfg, "kg").parent / "chapter_summaries.json")
+    cards = build_voice_cards(articles)
+    save_voice_cards(cards, path_of(cfg, "voice_cards"))
+    chars = sum(1 for _, d in g.nodes(data=True) if d.get("type") == "character")
+    dead = sum(1 for _, d in g.nodes(data=True) if d.get("status") == "deceased")
+    info = {"nodes": g.number_of_nodes(), "edges": g.number_of_edges(), "characters": chars,
+            "deceased": dead, "chapter_summaries": len(summaries), "voice_cards": len(cards)}
+    _log(f"Grafo construido: {info}")
+    return info
+
+
+def step_chunks(cfg: dict) -> int:
+    r = cfg["retrieval"]
+    chunks = list(build_chunks(load_articles(cfg), r["entity_sections"], r["entity_subpages"], r["chunk_max_words"]))
+    out = path_of(cfg, "chunks")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with open(out, "w", encoding="utf-8") as f:
+        for c in chunks:
+            f.write(c.to_json() + "\n")
+    _log(f"{len(chunks):,} chunks escritos en {out}")
+    return len(chunks)
+
+
+def load_chunks(cfg: dict) -> list[Chunk]:
+    with open(path_of(cfg, "chunks"), encoding="utf-8") as f:
+        return [Chunk.from_json(line) for line in f]
+
+
+def step_index(cfg: dict, backend: str | None = None, embedder=None) -> int:
+    r = cfg["retrieval"]
+    backend = backend or r["backend"]
+    embedder = embedder or make_embedder(r)
+    index = open_index(backend, path_of(cfg, "index_dir"), r["collection"], embedder.dim)
+    chunks = load_chunks(cfg)
+    _log(f"Indexando {len(chunks):,} chunks en {backend} ({r['embedder']})...")
+    n = build_index(index, chunks, embedder)
+    _log(f"Índice {backend} listo: {n:,} chunks")
+    return n
+
+
+# --------------------------------------------------------------------------- dependencias
+def make_deps(cfg: dict, profile: str | None = None, backend: str | None = None, role: str = "generator",
+              llm=None, embedder=None) -> Deps:
+    r = cfg["retrieval"]
+    backend = backend or r["backend"]
+    embedder = embedder or make_embedder(r)
+    index = open_index(backend, path_of(cfg, "index_dir"), r["collection"], embedder.dim)
+    return Deps(
+        llm=llm or LLMClient(llm_profile(cfg, profile, role)),
+        kg=KnowledgeGraph.load(path_of(cfg, "kg")),
+        retriever=Retriever(index, embedder),
+        cfg=cfg,
+        voice_cards=load_voice_cards(path_of(cfg, "voice_cards")),
+        summaries=load_summaries(path_of(cfg, "kg").parent / "chapter_summaries.json"),
+        prompts_dir=path_of(cfg, "prompts"),
+    )
+
+
+def load_scenarios(cfg: dict, only: list[str] | None = None, limit: int | None = None) -> list[dict]:
+    with open(path_of(cfg, "scenarios"), encoding="utf-8") as f:
+        scenarios = [json.loads(line) for line in f if line.strip()]
+    if only:
+        scenarios = [s for s in scenarios if s["id"] in only]
+    return scenarios[:limit] if limit else scenarios
+
+
+# --------------------------------------------------------------------------- generación
+def _done_keys(path: Path) -> set[tuple[str, str]]:
+    if not path.exists():
+        return set()
+    with open(path, encoding="utf-8") as f:
+        return {(r["scenario_id"], r["system"]) for r in map(json.loads, filter(None, f.read().splitlines()))}
+
+
+def generate(cfg: dict, run_id: str, systems: list[str], profile: str | None = None, backend: str | None = None,
+             scenarios: list[dict] | None = None, deps: Deps | None = None) -> Path:
+    """Genera historias para cada (escenario, sistema). Reanudable: salta lo ya escrito."""
+    deps = deps or make_deps(cfg, profile, backend)
+    scenarios = scenarios or load_scenarios(cfg)
+    config_name = f"{profile or cfg['llm']['generator']}-{backend or cfg['retrieval']['backend']}"
+    out_dir = path_of(cfg, "results") / run_id
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"gen_{config_name}.jsonl"
+    done = _done_keys(out)
+    pipeline = build_pipeline(deps) if "S2" in systems else None
+    runners = {"S0": run_llm_only, "S1": run_rag_only,
+               "S2": lambda d, s: run_scenario(d, s, pipeline)}
+    for sc in scenarios:
+        for system in systems:
+            if (sc["id"], system) in done:
+                continue
+            _log(f"{config_name} | {sc['id']} | {system}")
+            try:
+                res = runners[system](deps, sc)
+            except Exception as e:  # noqa: BLE001 - un fallo no debe perder el lote nocturno
+                _log(f"  ERROR: {e}")
+                res = {"scenario_id": sc["id"], "system": system, "script": "", "plan": None,
+                       "report": {"error": str(e)[:500]}, "metrics": {}}
+            res["config"] = config_name
+            with open(out, "a", encoding="utf-8") as f:
+                f.write(json.dumps(res, ensure_ascii=False) + "\n")
+    _log(f"Generación terminada: {out}")
+    return out
+
+
+# --------------------------------------------------------------------------- evaluación
+def evaluate(cfg: dict, gen_file: str | Path, judge_profile: str | None = None, backend: str | None = None,
+             deps: Deps | None = None) -> Path:
+    from .eval.judge import Judge
+
+    gen_file = Path(gen_file)
+    deps = deps or make_deps(cfg, judge_profile, backend, role="judge")
+    judge = Judge(deps, name=judge_profile or cfg["llm"]["judge"])
+    scenarios = {s["id"]: s for s in load_scenarios(cfg)}
+    out = gen_file.with_name(gen_file.name.replace("gen_", "scores_").replace(".jsonl", f"__{judge.name}.jsonl"))
+    done = _done_keys(out)
+    with open(gen_file, encoding="utf-8") as f:
+        results = [json.loads(line) for line in f if line.strip()]
+    for res in results:
+        if (res["scenario_id"], res["system"]) in done or not res.get("script"):
+            continue
+        _log(f"Evaluando {res['config']} | {res['scenario_id']} | {res['system']} (juez {judge.name})")
+        score = judge.score(res, scenarios[res["scenario_id"]], res["config"])
+        with open(out, "a", encoding="utf-8") as f:
+            f.write(json.dumps(score, ensure_ascii=False) + "\n")
+    _log(f"Puntuaciones: {out}")
+    return out

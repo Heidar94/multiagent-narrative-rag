@@ -1,0 +1,90 @@
+"""Agentes 2 y 3 — Planificador (LLM) y Verificador del plan (código determinista)."""
+from __future__ import annotations
+
+from typing import Any
+
+from .state import Deps, PipelineState, dossier_to_text, load_prompt, render
+
+
+def validate_plan(obj: Any) -> dict:
+    """Valida y normaliza el JSON del plan. Lanza ``ValueError`` con un mensaje útil para el LLM."""
+    if not isinstance(obj, dict):
+        raise ValueError("el plan debe ser un objeto JSON")
+    beats = obj.get("beats")
+    if not isinstance(beats, list) or not (2 <= len(beats) <= 8):
+        raise ValueError("'beats' debe ser una lista de 3 a 5 elementos")
+    clean_beats = []
+    for i, b in enumerate(beats, start=1):
+        if not isinstance(b, dict) or not str(b.get("resumen", "")).strip():
+            raise ValueError(f"el beat {i} necesita un campo 'resumen' no vacío")
+        chars = b.get("personajes", [])
+        if not isinstance(chars, list) or not all(isinstance(c, str) for c in chars):
+            raise ValueError(f"'personajes' del beat {i} debe ser una lista de cadenas")
+        timeline = str(b.get("linea_temporal", "presente")).lower().strip()
+        if timeline not in ("presente", "flashback"):
+            raise ValueError(f"'linea_temporal' del beat {i} debe ser 'presente' o 'flashback'")
+        claims = []
+        for c in b.get("afirmaciones", []) or []:
+            if isinstance(c, dict) and c.get("personaje") and c.get("organizacion"):
+                claims.append({"personaje": str(c["personaje"]), "organizacion": str(c["organizacion"])})
+        clean_beats.append({
+            "id": b.get("id", i),
+            "resumen": str(b["resumen"]).strip(),
+            "ubicacion": str(b.get("ubicacion", "")).strip(),
+            "linea_temporal": timeline,
+            "personajes": [c.strip() for c in chars if c.strip()],
+            "afirmaciones": claims,
+            "vinetas": [str(v) for v in (b.get("vinetas") or [])][:6],
+        })
+    return {"titulo": str(obj.get("titulo", "Sin título")).strip(), "beats": clean_beats}
+
+
+def format_feedback(issues: list[dict]) -> str:
+    if not issues:
+        return ""
+    lines = "\n".join(f"- {i['message']}" for i in issues)
+    return f"\n## CORRECCIONES OBLIGATORIAS (el plan anterior las incumplía)\n{lines}\n"
+
+
+def plan_to_text(plan: dict) -> str:
+    out = [f"## PLAN DEL CAPÍTULO: {plan['titulo']}"]
+    for b in plan["beats"]:
+        who = ", ".join(b["personajes"]) or "—"
+        out.append(f"{b['id']}. [{b['linea_temporal'].upper()}] {b['resumen']} (lugar: {b['ubicacion'] or '—'}; personajes: {who})")
+        for v in b["vinetas"]:
+            out.append(f"   - Viñeta clave: {v}")
+    return "\n".join(out)
+
+
+def run_planificador(state: PipelineState, deps: Deps) -> dict:
+    feedback = format_feedback([i for i in state.get("plan_issues", []) if i["severity"] == "error"])
+    prompt = render(load_prompt("planificador", deps.prompts_dir), corte=state["chapter_cut"],
+                    premisa=state["premise"], dossier=dossier_to_text(state["dossier"]), feedback=feedback)
+    plan = deps.llm.chat_json([{"role": "user", "content": prompt}], validator=validate_plan, temperature=0.6)
+    return {"plan": plan}
+
+
+def run_verificador_plan(state: PipelineState, deps: Deps) -> dict:
+    """Comprueba el plan contra el grafo: muertos, no debutados y afiliaciones. Sin LLM."""
+    chapter = state["chapter_cut"]
+    issues: list[dict] = []
+    for beat in state["plan"]["beats"]:
+        flash = beat["linea_temporal"] == "flashback"
+        for it in deps.kg.check_entities(beat["personajes"], chapter, flashback=flash):
+            issues.append({**it, "beat": beat["id"]})
+        for claim in beat["afirmaciones"]:
+            it = deps.kg.check_affiliation(claim["personaje"], claim["organizacion"])
+            if it:
+                issues.append({**it, "beat": beat["id"]})
+    revisions = state.get("plan_revisions", 0)
+    errors = [i for i in issues if i["severity"] == "error"]
+    history = list(state.get("history", []))
+    history.append({"step": "verificador_plan", "errors": len(errors), "warnings": len(issues) - len(errors),
+                    "issues": [i["message"] for i in issues]})
+    return {"plan_issues": issues, "plan_revisions": revisions + (1 if errors else 0), "history": history}
+
+
+def route_after_plan_check(state: PipelineState, max_revisions: int) -> str:
+    """Arista condicional: vuelve al Planificador si hay errores y quedan vueltas."""
+    has_errors = any(i["severity"] == "error" for i in state.get("plan_issues", []))
+    return "planificador" if has_errors and state.get("plan_revisions", 0) <= max_revisions else "guionista"

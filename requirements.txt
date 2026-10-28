@@ -1,0 +1,25 @@
+# Núcleo (extracción, grafo, agentes, evaluación)
+mwparserfromhell>=0.6
+networkx>=3.1
+pyyaml>=6.0
+requests>=2.31
+numpy>=1.24
+pandas>=2.0
+scipy>=1.11
+tqdm>=4.65
+matplotlib>=3.7
+seaborn>=0.12
+
+# Orquestación
+langgraph>=0.2
+
+# Recuperación
+sentence-transformers>=3.0      # BGE-M3 (BAAI/bge-m3)
+chromadb>=0.5                   # búsqueda densa
+qdrant-client>=1.10             # búsqueda híbrida (densa + dispersa)
+
+# Estadística adicional opcional (la v1 usa scipy; pingouin si quieres más tests)
+# pingouin>=0.5
+
+# Desarrollo
+pytest>=7.4

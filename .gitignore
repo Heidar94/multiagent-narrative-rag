@@ -60,3 +60,12 @@ ENV/
 .idea/
 *.swp
 *.swo
+
+# =====================================
+# Memoria de trabajo (no se sube) y salidas de ejecución
+# =====================================
+CLAUDE.md
+plan.md
+results/*
+!results/.gitkeep
+.pytest_cache/
