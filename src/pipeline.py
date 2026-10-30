@@ -81,12 +81,36 @@ def step_index(cfg: dict, backend: str | None = None, embedder=None) -> int:
     return n
 
 
+def step_copy_index(cfg: dict, src: str, dst: str) -> int:
+    """Copia los vectores YA calculados de un backend a otro (sin volver a embeber ni usar la GPU)."""
+    r = cfg["retrieval"]
+    base = path_of(cfg, "index_dir")
+    if src == "chroma":
+        import chromadb
+
+        col = chromadb.PersistentClient(path=str(base / "chroma")).get_collection(r["collection"])
+        data = col.get(include=["embeddings", "documents", "metadatas"])
+        chunks = [Chunk(i, d, dict(m)) for i, d, m in zip(data["ids"], data["documents"], data["metadatas"])]
+        embeddings = [list(map(float, e)) for e in data["embeddings"]]
+    elif src == "memory":
+        mem = open_index("memory", base, r["collection"])
+        chunks, embeddings = mem.chunks, mem.matrix.tolist()
+    else:
+        raise ValueError(f"Copia desde {src!r} no soportada (usa chroma o memory)")
+    index = open_index(dst, base, r["collection"], len(embeddings[0]))
+    index.reset()
+    for i in range(0, len(chunks), 256):
+        index.add(chunks[i : i + 256], embeddings[i : i + 256])
+    _log(f"Copiados {index.count():,} chunks de {src} a {dst} (sin re-embeber)")
+    return index.count()
+
+
 # --------------------------------------------------------------------------- dependencias
 def make_deps(cfg: dict, profile: str | None = None, backend: str | None = None, role: str = "generator",
               llm=None, embedder=None) -> Deps:
     r = cfg["retrieval"]
     backend = backend or r["backend"]
-    embedder = embedder or make_embedder(r)
+    embedder = embedder or make_embedder(r, purpose="query")
     index = open_index(backend, path_of(cfg, "index_dir"), r["collection"], embedder.dim)
     return Deps(
         llm=llm or LLMClient(llm_profile(cfg, profile, role)),

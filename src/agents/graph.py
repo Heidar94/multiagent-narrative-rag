@@ -97,7 +97,7 @@ def run_scenario(deps: Deps, scenario: dict, pipeline=None) -> dict:
     return {
         "scenario_id": scenario["id"],
         "system": "S2",
-        "script": state.get("script", ""),
+        "script": state.get("best_script") or state.get("script", ""),
         "plan": state.get("plan"),
         "report": {
             "history": state.get("history", []),
@@ -105,6 +105,7 @@ def run_scenario(deps: Deps, scenario: dict, pipeline=None) -> dict:
             "review": state.get("review", {}),
             "plan_revisions": state.get("plan_revisions", 0),
             "script_revisions": state.get("script_revisions", 0),
+            "best_score": state.get("best_score"),
             "entities": [e["name"] for e in state.get("dossier", {}).get("entities", [])],
             "tool_trace": state.get("dossier", {}).get("tool_trace", []),
         },

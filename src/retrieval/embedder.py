@@ -59,11 +59,13 @@ class SentenceTransformerEmbedder:
         return vecs.tolist()
 
 
-def make_embedder(retrieval_cfg: dict) -> Embedder:
+def make_embedder(retrieval_cfg: dict, purpose: str = "index") -> Embedder:
+    """``purpose="index"`` usa ``device`` (GPU para indexar); ``"query"`` usa ``query_device`` (CPU por
+    defecto: durante la generación la VRAM es para el LLM y consultar es una frase corta)."""
     name = retrieval_cfg.get("embedder", "BAAI/bge-m3")
     if name == "hash":
         return HashEmbedder()
+    device = retrieval_cfg.get("query_device" if purpose == "query" else "device", "auto")
     return SentenceTransformerEmbedder(
-        name, retrieval_cfg.get("device", "auto"),
-        retrieval_cfg.get("batch_size", 16), retrieval_cfg.get("max_seq_length", 512),
+        name, device, retrieval_cfg.get("batch_size", 16), retrieval_cfg.get("max_seq_length", 512),
     )

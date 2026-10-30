@@ -1,7 +1,9 @@
 """Agente 5 — Revisor: (a) continuidad (código + LLM) y (b) voz/estilo (LLM).
 
 Devuelve ``review`` con ``approved``, ``issues`` (continuidad, obligatorias) y ``suggestions``
-(estilo). Solo la continuidad y los fallos de estilo por encima del umbral reabren al Guionista.
+(estilo). Reabren al Guionista la continuidad y SOLO los ítems de estilo "bloqueantes" (formato y
+español correcto); el resto del estilo (humor, onomatopeyas, voces...) se reporta pero no bloquea,
+porque choca con premisas tristes. Se conserva la MEJOR versión vista (menos errores), no la última.
 """
 from __future__ import annotations
 
@@ -11,6 +13,8 @@ from ..eval.kg_checks import check_script
 from .script_format import looks_like_script
 from .state import Deps, PipelineState, dossier_to_text, load_prompt, render, voices_to_text
 
+BLOCKING_STYLE = ("formato_guion", "espanol_correcto")
+BLOCKING_SEVERITY = ("alta",)  # las contradicciones "media" pasan como sugerencias
 STYLE_ITEMS = ["formato_guion", "alivio_comico", "dialogos_breves", "onomatopeyas",
                "voces_distintas", "gancho_final", "espanol_correcto"]
 
@@ -23,6 +27,7 @@ def _validate_contradictions(obj: Any) -> list[dict]:
         if isinstance(c, dict) and c.get("motivo"):
             sev = str(c.get("severidad", "media")).lower()
             out.append({"cita": str(c.get("cita", ""))[:300], "motivo": str(c["motivo"])[:400],
+                        "correccion": str(c.get("correccion", ""))[:300],
                         "severidad": sev if sev in ("alta", "media", "baja") else "media"})
     return out
 
@@ -58,9 +63,14 @@ def run_revisor(state: PipelineState, deps: Deps) -> dict:
     except Exception as e:  # noqa: BLE001 - un fallo del juez no debe bloquear la generación
         issues.append({"type": "revisor_llm", "severity": "info", "message": f"Revisión LLM no disponible: {str(e)[:120]}"})
     for c in llm_contradictions:
-        if c["severidad"] in ("alta", "media"):
+        if c["severidad"] in cfg.get("contradiction_blocking", list(BLOCKING_SEVERITY)):
+            fix = f" Cámbialo así: {c['correccion']}" if c.get("correccion") else ""
             issues.append({"type": "contradiccion", "severity": "error",
-                           "message": f"Contradicción: «{c['cita']}» — {c['motivo']}"})
+                           "message": f"Contradicción: «{c['cita']}» — {c['motivo']}.{fix}"})
+
+    soft = [f"Posible contradicción (revísala): «{c['cita']}» — {c['motivo']}. {c['correccion']}".strip()
+            for c in llm_contradictions
+            if c["severidad"] not in cfg.get("contradiction_blocking", list(BLOCKING_SEVERITY)) and c["severidad"] != "baja"]
 
     # (b) Voz y estilo por LLM
     style: dict = {"items": {}, "sugerencias": []}
@@ -71,24 +81,31 @@ def run_revisor(state: PipelineState, deps: Deps) -> dict:
     except Exception:  # noqa: BLE001
         pass
     failed = [k for k, v in style["items"].items() if not v]
-    style_blocks = len(failed) >= cfg.get("style_fail_threshold", 2)
+    blocking = cfg.get("style_blocking", list(BLOCKING_STYLE))
+    style_blocks = any(k in blocking for k in failed)
 
     errors = [i for i in issues if i["severity"] == "error"]
     approved = not errors and not style_blocks
     review = {
         "approved": approved,
         "issues": errors,
-        "suggestions": style["sugerencias"] if style_blocks else [],
+        "suggestions": (style["sugerencias"] if style_blocks else []) + soft,
         "style_items": style["items"],
         "style_failed": failed,
         "code_warnings": [w["message"] for w in code["warnings"]],
         "code_errors": len(code["errors"]),
         "llm_contradictions": llm_contradictions,
     }
+    # Mejor versión hasta ahora: menos errores de continuidad y, a igualdad, menos fallos bloqueantes
+    score = [len(errors), sum(k in blocking for k in failed)]
+    best_script, best_score = state.get("best_script"), state.get("best_score")
+    if best_script is None or score < best_score:
+        best_script, best_score = script, score
     history = list(state.get("history", []))
     history.append({"step": "revisor", "approved": approved, "errors": len(errors), "style_failed": failed,
                     "revision": state.get("script_revisions", 0)})
-    return {"review": review, "script_revisions": state.get("script_revisions", 0) + (0 if approved else 1),
+    return {"best_script": best_script, "best_score": best_score,
+            "review": review, "script_revisions": state.get("script_revisions", 0) + (0 if approved else 1),
             "history": history}
 
 

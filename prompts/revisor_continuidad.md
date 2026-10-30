@@ -4,7 +4,7 @@ Qué cuenta como contradicción: un hecho del guion que choca con el contexto (p
 
 Responde SOLO con JSON:
 ```json
-{"contradicciones": [{"cita": "frase exacta del guion", "motivo": "qué canon contradice", "severidad": "alta|media|baja"}]}
+{"contradicciones": [{"cita": "frase exacta del guion", "motivo": "qué canon contradice", "correccion": "cómo reescribirlo respetando el canon", "severidad": "alta|media|baja"}]}
 ```
 Si no hay ninguna: `{"contradicciones": []}`.
 

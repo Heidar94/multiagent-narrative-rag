@@ -48,7 +48,9 @@ def format_script_feedback(state: PipelineState) -> str:
     if not lines:
         return ""
     return "\n## CORRECCIONES QUE DEBES APLICAR (versión anterior)\n" + "\n".join(lines) + \
-           "\nReescribe el guion completo aplicándolas sin perder el resto de la historia.\n"
+           ("\nPara cada corrección: localiza el fragmento citado y reescríbelo de forma que NO contradiga el "
+            "canon (elimínalo si hace falta); no repitas el error en otra escena. Reescribe el guion completo, "
+            "en español, conservando el resto de la historia.\n")
 
 
 def run_guionista(state: PipelineState, deps: Deps) -> dict:

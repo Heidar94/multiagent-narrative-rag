@@ -42,6 +42,30 @@ llm:
       max_tokens: 4096
       reasoning_off_hint: ""
       extra_body: {reasoning_effort: none}   # sin esto agota max_tokens razonando
+    gemma26:                # MoE 26B (~4B activos), Q4_K_M; carga parcial GPU+RAM (offload 30 en LM Studio)
+      model: google/gemma-4-26b-a4b
+      temperature: 0.7
+      max_tokens: 4096
+      reasoning_off_hint: ""
+      extra_body: {reasoning_effort: none}
+    qwen27:                 # denso 27B, Q4_K_M; carga parcial GPU+RAM (offload 65 en LM Studio)
+      model: qwen/qwen3.8-27b
+      temperature: 0.7
+      max_tokens: 4096
+      reasoning_off_hint: ""
+      extra_body: {reasoning_effort: none}
+    magnum:                 # Mistral-Nemo 12B afinado para prosa creativa (no razona); cabe entero en GPU
+      model: magnum-v4-12b
+      temperature: 0.7
+      max_tokens: 4096
+      reasoning_off_hint: ""
+      extra_body: {}
+    stheno:                 # Llama-3.1 8B afinado para rol/ficción (no razona); cabe entero en GPU
+      model: llama-3.1-8b-stheno-v3.4-iq-imatrix
+      temperature: 0.7
+      max_tokens: 4096
+      reasoning_off_hint: ""
+      extra_body: {}
     bonsai:
       model: prism-ml/bonsai-27b
       temperature: 0.7
@@ -54,7 +78,8 @@ retrieval:
   backend: chroma          # memory | chroma | qdrant
   collection: onepiece
   embedder: BAAI/bge-m3    # "hash" = embedder determinista sin red (pruebas)
-  device: auto             # auto | cuda | cpu  (indexa con LM Studio parado si falta VRAM)
+  device: auto             # al INDEXAR: auto | cuda | cpu (GPU; indexa con LM Studio parado)
+  query_device: cpu        # al GENERAR/EVALUAR: CPU, para dejar toda la VRAM al LLM
   batch_size: 16
   max_seq_length: 512
   k: 8
@@ -70,7 +95,8 @@ agents:
   recent_chapters: 3         # resúmenes de los últimos N capítulos siempre en el dossier
   retrieval_k: 8
   max_entities: 8
-  style_fail_threshold: 2    # nº de ítems de estilo fallidos que fuerzan una revisión
+  contradiction_blocking: [alta]   # severidades del Revisor-LLM que fuerzan reescribir; las "media" pasan como sugerencia
+  style_blocking: [formato_guion, espanol_correcto]   # ítems de estilo que fuerzan reescribir; el resto solo se reporta
   archivist_tool_steps: 3
   use_langgraph: true        # si langgraph no está instalado se usa el ejecutor propio
 

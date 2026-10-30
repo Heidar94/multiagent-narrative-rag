@@ -9,6 +9,7 @@ CLI del proyecto: Sistema multi-agente y RAG para la continuidad narrativa (One 
     python main.py pilot --profiles qwen gemma   prueba piloto de modelos
     python main.py generate --run r1 --systems S0 S1 S2 [--profile qwen] [--backend chroma]
     python main.py evaluate --gen results/r1/gen_qwen-chroma.jsonl [--judge gemma]
+    python main.py validate-scenarios         comprueba los escenarios contra el grafo (corte, vivos, debutados)
     python main.py stats --run r1             Friedman + Wilcoxon/Holm sobre las puntuaciones
 """
 import argparse
@@ -47,6 +48,11 @@ def cmd_build_kg(args, cfg):
 def cmd_index(args, cfg):
     from src.pipeline import step_chunks, step_index
 
+    if args.copy_from:
+        from src.pipeline import step_copy_index
+
+        step_copy_index(cfg, args.copy_from, args.backend or cfg["retrieval"]["backend"])
+        return
     if args.rechunk or not path_of(cfg, "chunks").exists():
         step_chunks(cfg)
     step_index(cfg, args.backend)
@@ -78,6 +84,24 @@ def cmd_evaluate(args, cfg):
     from src.pipeline import evaluate
 
     evaluate(cfg, args.gen, args.judge, args.backend)
+
+
+def cmd_validate_scenarios(args, cfg):
+    from src.eval.scenarios import validate_all
+    from src.kg.queries import KnowledgeGraph
+    from src.pipeline import load_scenarios
+
+    kg = KnowledgeGraph.load(path_of(cfg, "kg"))
+    scenarios = load_scenarios(cfg)
+    bad = 0
+    for sid, problems in validate_all(scenarios, kg).items():
+        sc = next(s for s in scenarios if s["id"] == sid)
+        info = kg.chapter_info(int(sc["capitulo_corte"])) or {}
+        print(f"{'OK ' if not problems else 'ERR'} {sid:15} corte={sc['capitulo_corte']:>5} arco={info.get('arc', '?')}")
+        for p in problems:
+            print(f"      - {p}")
+        bad += bool(problems)
+    raise SystemExit(1 if bad else 0)
 
 
 def cmd_stats(args, cfg):
@@ -114,7 +138,10 @@ def main():
     s = sub.add_parser("eda"); s.set_defaults(fn=cmd_eda)
     s = sub.add_parser("build-kg"); s.set_defaults(fn=cmd_build_kg)
     s = sub.add_parser("index"); s.add_argument("--backend", choices=["memory", "chroma", "qdrant"])
-    s.add_argument("--rechunk", action="store_true"); s.set_defaults(fn=cmd_index)
+    s.add_argument("--rechunk", action="store_true")
+    s.add_argument("--copy-from", dest="copy_from", choices=["chroma", "memory"],
+                   help="copia los vectores ya calculados de otro backend (sin re-embeber)")
+    s.set_defaults(fn=cmd_index)
     s = sub.add_parser("models"); s.add_argument("--profile"); s.set_defaults(fn=cmd_models)
     s = sub.add_parser("pilot"); s.add_argument("--profiles", nargs="+", default=["qwen", "gemma", "bonsai"]); s.set_defaults(fn=cmd_pilot)
     s = sub.add_parser("generate"); s.add_argument("--run", required=True)
@@ -123,6 +150,7 @@ def main():
     s.add_argument("--scenarios", nargs="+"); s.add_argument("--limit", type=int); s.set_defaults(fn=cmd_generate)
     s = sub.add_parser("evaluate"); s.add_argument("--gen", required=True); s.add_argument("--judge")
     s.add_argument("--backend", choices=["memory", "chroma", "qdrant"]); s.set_defaults(fn=cmd_evaluate)
+    s = sub.add_parser("validate-scenarios"); s.set_defaults(fn=cmd_validate_scenarios)
     s = sub.add_parser("stats"); s.add_argument("--run", required=True); s.add_argument("--judge"); s.set_defaults(fn=cmd_stats)
 
     args = p.parse_args()

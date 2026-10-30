@@ -25,6 +25,8 @@ class PipelineState(TypedDict, total=False):
     script: str
     review: dict
     script_revisions: int
+    best_script: str
+    best_score: list
     # trazabilidad
     history: list[dict]
 
@@ -93,6 +95,13 @@ def dossier_to_text(dossier: dict, max_evidence_chars: int = 6000) -> str:
     if dossier.get("entities"):
         out.append("### Estado de los personajes en el capítulo de corte")
         out += [entity_line(e) for e in dossier["entities"]]
+    dead = [e["name"] for e in dossier.get("entities", [])
+            if e.get("type") == "character" and e.get("status_at_cut") == "dead"]
+    if dead:
+        out.append("\n### HECHOS INMUTABLES (canon, no se pueden cambiar)")
+        for name in dead:
+            out.append(f"- {name} ha muerto. Su muerte es irreversible: nadie pudo ni puede salvarlo, "
+                       "y solo puede aparecer en recuerdos o flashbacks.")
     if dossier.get("recent_chapters"):
         out.append("\n### Últimos capítulos (resumen)")
         for c in dossier["recent_chapters"]:

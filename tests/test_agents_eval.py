@@ -106,6 +106,10 @@ def test_full_pipeline_corrects_plan_and_script(deps):
 
 
 def test_pipeline_gives_up_after_max_revisions(deps):
+    import copy
+
+    deps.cfg = copy.deepcopy(deps.cfg)
+    deps.cfg["agents"].update(max_plan_revisions=1, max_script_revisions=2)  # independiente de config.yaml
     deps.llm = FakeLLM(lambda m: BAD_PLAN_JSON if "Planificador" in m[-1]["content"][:60]
                        else responder(m) if "Guionista" not in m[0]["content"] else BAD_SCRIPT)
     pipe = build_pipeline(deps, use_langgraph=False)
@@ -161,3 +165,90 @@ def test_stats():
     rep = stats.analyze(pd.DataFrame(rows), ["m"])["m"]
     assert rep["friedman"]["p"] < 0.001 and rep["friedman"]["n"] == 12
     assert all(r["significant_0.05"] for r in rep["pairwise"]) and rep["pairwise"][0]["r"] > 0.8
+
+
+def _revisor_llm(style_items, contradictions=()):
+    def fn(messages):
+        user = messages[-1]["content"]
+        if "revisor de continuidad" in user[:80]:
+            return json.dumps({"contradicciones": list(contradictions)})
+        return json.dumps({"items": style_items, "sugerencias": ["x"]})
+    return FakeLLM(fn)
+
+
+def test_plan_characters_enter_dossier_with_immutable_facts(deps):
+    from src.agents.planificador import run_verificador_plan
+    from src.agents.state import dossier_to_text
+
+    state = {"chapter_cut": 7, "plan": validate_plan(GOOD_PLAN), "dossier": {"entities": []}, "history": []}
+    out = run_verificador_plan(state, deps)
+    names = [e["name"] for e in out["dossier"]["entities"]]
+    assert "Portgas D. Ace" in names and "Monkey D. Luffy" in names
+    text = dossier_to_text(out["dossier"])
+    assert "HECHOS INMUTABLES" in text and "Portgas D. Ace ha muerto" in text
+
+
+def test_revisor_non_blocking_style_does_not_force_rewrite(deps):
+    from src.agents.revisor import run_revisor
+
+    items = {**STYLE_OK["items"], "alivio_comico": False, "voces_distintas": False, "dialogos_breves": False}
+    deps.llm = _revisor_llm(items)
+    out = run_revisor({"chapter_cut": 7, "script": GOOD_SCRIPT, "dossier": {"entities": []}}, deps)
+    assert out["review"]["approved"] is True and out["script_revisions"] == 0
+    assert set(out["review"]["style_failed"]) == {"alivio_comico", "voces_distintas", "dialogos_breves"}
+
+
+def test_revisor_blocking_style_and_contradiction_correction(deps):
+    from src.agents.revisor import run_revisor
+
+    items = {**STYLE_OK["items"], "espanol_correcto": False}
+    contra = [{"cita": "Luffy salvó a Ace", "motivo": "Ace murió", "correccion": "Luffy no llega a tiempo", "severidad": "alta"}]
+    deps.llm = _revisor_llm(items, contra)
+    out = run_revisor({"chapter_cut": 7, "script": GOOD_SCRIPT, "dossier": {"entities": []}}, deps)
+    assert out["review"]["approved"] is False
+    assert any("Cámbialo así: Luffy no llega a tiempo" in i["message"] for i in out["review"]["issues"])
+
+
+def test_revisor_keeps_best_script(deps):
+    from src.agents.revisor import run_revisor
+
+    deps.llm = _revisor_llm(STYLE_OK["items"])
+    base = {"chapter_cut": 7, "dossier": {"entities": []}}
+    # una versión peor (Ace habla en presente) no desplaza a la mejor ya vista
+    worse = run_revisor({**base, "script": BAD_SCRIPT, "best_script": "MEJOR", "best_score": [0, 0]}, deps)
+    assert worse["best_script"] == "MEJOR"
+    first = run_revisor({**base, "script": BAD_SCRIPT}, deps)
+    better = run_revisor({**base, "script": GOOD_SCRIPT, "best_script": first["best_script"],
+                          "best_score": first["best_score"]}, deps)
+    assert better["best_script"] == GOOD_SCRIPT and better["best_score"][0] < first["best_score"][0]
+
+
+def test_pipeline_returns_best_script_when_never_approved(deps):
+    deps.llm = FakeLLM(lambda m: BAD_PLAN_JSON if "Planificador" in m[-1]["content"][:60]
+                       else responder(m) if "Guionista" not in m[0]["content"] else BAD_SCRIPT)
+    res = run_scenario(deps, SCENARIO, build_pipeline(deps, use_langgraph=False))
+    assert res["report"]["review"]["approved"] is False
+    assert res["script"] == BAD_SCRIPT and res["report"]["best_score"][0] >= 1
+
+
+def test_revisor_only_high_severity_contradictions_block(deps):
+    from src.agents.revisor import run_revisor
+
+    contra = [{"cita": "A", "motivo": "m1", "correccion": "c1", "severidad": "media"},
+              {"cita": "B", "motivo": "m2", "correccion": "c2", "severidad": "baja"}]
+    deps.llm = _revisor_llm(STYLE_OK["items"], contra)
+    out = run_revisor({"chapter_cut": 7, "script": GOOD_SCRIPT, "dossier": {"entities": []}}, deps)
+    assert out["review"]["approved"] is True
+    assert any("«A»" in s for s in out["review"]["suggestions"]) and not any("«B»" in s for s in out["review"]["suggestions"])
+
+
+def test_validate_scenarios(kg):
+    from src.eval.scenarios import validate_scenario
+
+    ok = {"id": "a", "capitulo_corte": 5, "personajes": ["Luffy", "Ace"], "premisa": "x"}
+    assert validate_scenario(ok, kg) == []
+    bad = {"id": "b", "capitulo_corte": 6, "personajes": ["Ace", "Yamato", "Fulano"], "premisa": "x"}
+    msgs = " | ".join(validate_scenario(bad, kg))
+    assert "Ace está muerto" in msgs and "Yamato aún no ha debutado" in msgs and "Fulano" in msgs
+    assert validate_scenario({**bad, "permitidos_muertos": ["Ace"]}, kg) != []
+    assert "no existe" in validate_scenario({**ok, "capitulo_corte": 999}, kg)[0]

@@ -76,12 +76,25 @@ def run_verificador_plan(state: PipelineState, deps: Deps) -> dict:
             it = deps.kg.check_affiliation(claim["personaje"], claim["organizacion"])
             if it:
                 issues.append({**it, "beat": beat["id"]})
+    # Los personajes del plan que el Archivista no vio entran en el dossier (estado exacto en N):
+    # así el Guionista y el Revisor también los ven, con sus hechos inmutables.
+    dossier = dict(state["dossier"])
+    known = {e["name"] for e in dossier.get("entities", [])}
+    extra = []
+    for beat in state["plan"]["beats"]:
+        for name in beat["personajes"]:
+            fact = deps.kg.lookup(name, chapter)
+            if fact and fact["name"] not in known:
+                known.add(fact["name"])
+                extra.append(fact)
+    dossier["entities"] = list(dossier.get("entities", [])) + extra
     revisions = state.get("plan_revisions", 0)
     errors = [i for i in issues if i["severity"] == "error"]
     history = list(state.get("history", []))
     history.append({"step": "verificador_plan", "errors": len(errors), "warnings": len(issues) - len(errors),
                     "issues": [i["message"] for i in issues]})
-    return {"plan_issues": issues, "plan_revisions": revisions + (1 if errors else 0), "history": history}
+    return {"plan_issues": issues, "plan_revisions": revisions + (1 if errors else 0), "history": history,
+            "dossier": dossier}
 
 
 def route_after_plan_check(state: PipelineState, max_revisions: int) -> str:

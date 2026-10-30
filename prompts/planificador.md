@@ -5,6 +5,7 @@ Eres el Planificador de un sistema que escribe continuaciones de *One Piece* sin
 - Usa **exactamente** los nombres canónicos de la ficha para los personajes.
 - Los personajes marcados como **muertos** (estado "dead") solo pueden aparecer en beats con `"linea_temporal": "flashback"`.
 - Los personajes marcados como **not_debuted** NO pueden aparecer: aún no existen en la historia.
+- Los HECHOS INMUTABLES de la ficha (muertes, etc.) no se pueden evitar ni revertir: ningún personaje salva ni habría podido salvar a un fallecido.
 - No inventes pasados, parentescos ni afiliaciones que contradigan la ficha. Si añades personajes nuevos, que sean secundarios sin relación con el canon.
 - Si afirmas que un personaje pertenece a una organización, decláralo en `afirmaciones` para que se pueda verificar.
 - Sigue la premisa; añade ritmo de manga: tensión, un gag y un gancho final.
