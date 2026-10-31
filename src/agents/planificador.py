@@ -60,7 +60,7 @@ def run_planificador(state: PipelineState, deps: Deps) -> dict:
     feedback = format_feedback([i for i in state.get("plan_issues", []) if i["severity"] == "error"])
     prompt = render(load_prompt("planificador", deps.prompts_dir), corte=state["chapter_cut"],
                     premisa=state["premise"], dossier=dossier_to_text(state["dossier"]), feedback=feedback)
-    plan = deps.llm.chat_json([{"role": "user", "content": prompt}], validator=validate_plan, temperature=0.6)
+    plan = deps.llm_for("planificador").chat_json([{"role": "user", "content": prompt}], validator=validate_plan, temperature=0.6)
     return {"plan": plan}
 
 

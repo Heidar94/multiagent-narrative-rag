@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .agents.graph import build_pipeline, run_scenario
-from .agents.state import Deps
+from .agents.state import AGENT_ROLES, Deps
 from .baselines.llm_only import run_llm_only
 from .baselines.rag_only import run_rag_only
 from .config import llm_profile, path_of
@@ -106,20 +106,47 @@ def step_copy_index(cfg: dict, src: str, dst: str) -> int:
 
 
 # --------------------------------------------------------------------------- dependencias
+def resolve_role_profiles(cfg: dict, profile: str | None = None, role_profiles: dict | None = None) -> dict:
+    """Modelo propio por agente (``{"guionista": "gemma26"}``). Salen los que coinciden con el perfil general."""
+    base = profile or cfg["llm"]["generator"]
+    roles = cfg.get("agents", {}).get("role_profiles") or {} if role_profiles is None else role_profiles
+    bad = [r for r in roles if r not in AGENT_ROLES]
+    if bad:
+        raise ValueError(f"Agente desconocido: {bad} (válidos: {list(AGENT_ROLES)})")
+    return {r: p for r, p in roles.items() if p and p != base}
+
+
+def config_label(cfg: dict, profile: str | None = None, backend: str | None = None,
+                 role_profiles: dict | None = None) -> str:
+    """Nombre de la configuración: ``qwen-chroma`` o, con modelos mixtos, ``qwen+guionista-gemma26-chroma``."""
+    base = profile or cfg["llm"]["generator"]
+    mix = "".join(f"+{r}-{p}" for r, p in sorted(resolve_role_profiles(cfg, base, role_profiles).items()))
+    return f"{base}{mix}-{backend or cfg['retrieval']['backend']}"
+
+
 def make_deps(cfg: dict, profile: str | None = None, backend: str | None = None, role: str = "generator",
-              llm=None, embedder=None) -> Deps:
+              llm=None, embedder=None, role_profiles: dict | None = None) -> Deps:
     r = cfg["retrieval"]
     backend = backend or r["backend"]
     embedder = embedder or make_embedder(r, purpose="query")
     index = open_index(backend, path_of(cfg, "index_dir"), r["collection"], embedder.dim)
+    llm = llm or LLMClient(llm_profile(cfg, profile, role))
+    role_llms: dict = {}
+    if role == "generator":
+        clients: dict[str, LLMClient] = {}
+        for agent, name in resolve_role_profiles(cfg, profile, role_profiles).items():
+            if name not in clients:
+                clients[name] = LLMClient(llm_profile(cfg, name))
+            role_llms[agent] = clients[name]
     return Deps(
-        llm=llm or LLMClient(llm_profile(cfg, profile, role)),
+        llm=llm,
         kg=KnowledgeGraph.load(path_of(cfg, "kg")),
         retriever=Retriever(index, embedder),
         cfg=cfg,
         voice_cards=load_voice_cards(path_of(cfg, "voice_cards")),
         summaries=load_summaries(path_of(cfg, "kg").parent / "chapter_summaries.json"),
         prompts_dir=path_of(cfg, "prompts"),
+        role_llms=role_llms,
     )
 
 
@@ -140,11 +167,15 @@ def _done_keys(path: Path) -> set[tuple[str, str]]:
 
 
 def generate(cfg: dict, run_id: str, systems: list[str], profile: str | None = None, backend: str | None = None,
-             scenarios: list[dict] | None = None, deps: Deps | None = None) -> Path:
-    """Genera historias para cada (escenario, sistema). Reanudable: salta lo ya escrito."""
-    deps = deps or make_deps(cfg, profile, backend)
+             scenarios: list[dict] | None = None, deps: Deps | None = None,
+             role_profiles: dict | None = None) -> Path:
+    """Genera historias para cada (escenario, sistema). Reanudable: salta lo ya escrito.
+
+    ``role_profiles`` da un modelo distinto a algunos agentes de S2 (S0 y S1 usan siempre el perfil general).
+    """
+    deps = deps or make_deps(cfg, profile, backend, role_profiles=role_profiles)
     scenarios = scenarios or load_scenarios(cfg)
-    config_name = f"{profile or cfg['llm']['generator']}-{backend or cfg['retrieval']['backend']}"
+    config_name = config_label(cfg, profile, backend, role_profiles)
     out_dir = path_of(cfg, "results") / run_id
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"gen_{config_name}.jsonl"

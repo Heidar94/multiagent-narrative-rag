@@ -28,6 +28,8 @@ python main.py index --backend chroma    # embeddings BGE-M3 + índice (también
 python main.py models                # modelos que ve LM Studio -> copia los ids a config.yaml
 python main.py pilot --profiles qwen gemma bonsai
 python main.py generate --run r1 --systems S0 S1 S2 --profile qwen --backend chroma
+python main.py                      # menú interactivo: elegir S0 / S1 / S2 / todos, modelo, escenarios
+python main.py generate --run r2 --systems S2 --profile qwen --role-model guionista=gemma26 --role-model revisor=gemma26
 python main.py evaluate --gen results/r1/gen_qwen-chroma.jsonl --judge gemma
 python main.py stats --run r1
 ```

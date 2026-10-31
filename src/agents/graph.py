@@ -87,13 +87,13 @@ def build_pipeline(deps: Deps, use_langgraph: bool | None = None):
 def run_scenario(deps: Deps, scenario: dict, pipeline=None) -> dict:
     """Ejecuta S2 sobre un escenario y devuelve el resultado serializable (guion + informe)."""
     pipeline = pipeline or build_pipeline(deps)
-    before = deps.llm.stats.snapshot()
+    before = deps.usage_snapshot()
     t0 = time.time()
     state = pipeline.invoke({
         "scenario": scenario, "premise": scenario["premisa"], "chapter_cut": int(scenario["capitulo_corte"]),
         "character_hints": scenario.get("personajes", []), "plan_revisions": 0, "script_revisions": 0, "history": [],
     })
-    usage = deps.llm.stats.delta(before)
+    usage = deps.usage_delta(before)
     return {
         "scenario_id": scenario["id"],
         "system": "S2",

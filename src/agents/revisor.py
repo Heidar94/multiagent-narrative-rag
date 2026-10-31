@@ -58,7 +58,7 @@ def run_revisor(state: PipelineState, deps: Deps) -> dict:
     llm_contradictions: list[dict] = []
     try:
         prompt = render(load_prompt("revisor_continuidad", deps.prompts_dir), corte=chapter, contexto=context, guion=script)
-        llm_contradictions = deps.llm.chat_json([{"role": "user", "content": prompt}],
+        llm_contradictions = deps.llm_for("revisor").chat_json([{"role": "user", "content": prompt}],
                                                 validator=_validate_contradictions, temperature=0.1)
     except Exception as e:  # noqa: BLE001 - un fallo del juez no debe bloquear la generación
         issues.append({"type": "revisor_llm", "severity": "info", "message": f"Revisión LLM no disponible: {str(e)[:120]}"})
@@ -77,7 +77,7 @@ def run_revisor(state: PipelineState, deps: Deps) -> dict:
     try:
         prompt = render(load_prompt("revisor_estilo", deps.prompts_dir), voces=voices_to_text(state["dossier"], deps.voice_cards),
                         guion=script)
-        style = deps.llm.chat_json([{"role": "user", "content": prompt}], validator=_validate_style, temperature=0.1)
+        style = deps.llm_for("revisor").chat_json([{"role": "user", "content": prompt}], validator=_validate_style, temperature=0.1)
     except Exception:  # noqa: BLE001
         pass
     failed = [k for k, v in style["items"].items() if not v]

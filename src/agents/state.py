@@ -9,6 +9,9 @@ from typing import Any, TypedDict
 from ..config import ROOT
 
 
+AGENT_ROLES = ("archivista", "planificador", "guionista", "revisor")
+
+
 class PipelineState(TypedDict, total=False):
     # entrada
     scenario: dict
@@ -42,10 +45,34 @@ class Deps:
     voice_cards: dict = field(default_factory=dict)
     summaries: dict = field(default_factory=dict)  # {capítulo: {"title","arc","short"}}
     prompts_dir: Path = ROOT / "prompts"
+    role_llms: dict = field(default_factory=dict)  # {"guionista": cliente, ...}: modelo propio de un agente
 
     @property
     def agent_cfg(self) -> dict:
         return self.cfg.get("agents", {})
+
+    def llm_for(self, role: str):
+        """Cliente LLM del agente ``role``; si no tiene modelo propio, el general (``llm``)."""
+        return self.role_llms.get(role, self.llm)
+
+    def _clients(self) -> list:
+        seen: dict[int, Any] = {}
+        for c in (self.llm, *self.role_llms.values()):
+            seen[id(c)] = c
+        return list(seen.values())
+
+    def usage_snapshot(self) -> dict:
+        """Uso acumulado (llamadas, tokens, segundos) sumando todos los modelos en juego."""
+        total = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "seconds": 0.0}
+        for c in self._clients():
+            for k, v in c.stats.snapshot().items():
+                total[k] += v
+        total["seconds"] = round(total["seconds"], 2)
+        return total
+
+    def usage_delta(self, before: dict) -> dict:
+        now = self.usage_snapshot()
+        return {k: round(now[k] - before[k], 2) if k == "seconds" else now[k] - before[k] for k in now}
 
 
 # --------------------------------------------------------------------------- prompts

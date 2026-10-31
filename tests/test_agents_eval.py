@@ -252,3 +252,44 @@ def test_validate_scenarios(kg):
     assert "Ace está muerto" in msgs and "Yamato aún no ha debutado" in msgs and "Fulano" in msgs
     assert validate_scenario({**bad, "permitidos_muertos": ["Ace"]}, kg) != []
     assert "no existe" in validate_scenario({**ok, "capitulo_corte": 999}, kg)[0]
+
+
+def test_role_models_split_calls_and_sum_usage(deps):
+    guion, revi = FakeLLM(responder), FakeLLM(responder)
+    deps.role_llms = {"guionista": guion, "revisor": revi}
+    res = run_scenario(deps, SCENARIO, build_pipeline(deps, use_langgraph=False))
+    assert res["report"]["review"]["approved"] is True
+    assert deps.llm.calls and guion.calls and revi.calls          # cada agente usó su propio cliente
+    assert all("revisor de" not in c[0]["content"][:80] for c in guion.calls)
+    total = len(deps.llm.calls) + len(guion.calls) + len(revi.calls)
+    assert res["metrics"]["calls"] == total                       # el coste suma todos los modelos
+
+
+def test_role_profiles_label_and_validation(cfg):
+    from src.pipeline import config_label, resolve_role_profiles
+
+    base = cfg["llm"]["generator"]
+    assert config_label(cfg, "qwen", "chroma") == "qwen-chroma"
+    assert config_label(cfg, "qwen", "chroma", {"revisor": "gemma26", "guionista": "gemma26"}) == \
+        "qwen+guionista-gemma26+revisor-gemma26-chroma"
+    assert resolve_role_profiles(cfg, "qwen", {"guionista": "qwen"}) == {}   # igual al general: sin mezcla
+    with pytest.raises(ValueError, match="Agente desconocido"):
+        resolve_role_profiles(cfg, base, {"critico": "qwen"})
+
+
+def test_interactive_menu_systems_and_roles(cfg):
+    from src.cli_menu import interactive_generate
+
+    def run(answers):
+        it = iter(answers)
+        return interactive_generate(cfg, [{"id": "a"}, {"id": "b"}], read=lambda _p: next(it), out=lambda *_: None)
+
+    # S0 solo, perfil por defecto, todos los escenarios, backend/nombre por defecto, confirmar
+    p = run(["1", "", "", "", "run_x", ""])
+    assert p["systems"] == ["S0"] and p["scenarios"] is None and p["run"] == "run_x" and p["role_profiles"] == {}
+    # todos los sistemas + otro modelo para el guionista + escenarios 2
+    p = run(["4", "qwen", "s", "", "", "gemma26", "", "2", "2", "", "run_y", "s"])
+    assert p["systems"] == ["S0", "S1", "S2"] and p["role_profiles"] == {"guionista": "gemma26"}
+    assert p["scenarios"] == ["b"]
+    # cancelar al confirmar
+    assert run(["3", "", "n", "", "", "", "n"]) is None

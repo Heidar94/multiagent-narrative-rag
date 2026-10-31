@@ -60,7 +60,7 @@ def run_guionista(state: PipelineState, deps: Deps) -> dict:
         plan_text=plan_to_text(state["plan"]), voices=voices_to_text(dossier, deps.voice_cards),
         feedback=format_script_feedback(state),
     )
-    resp = deps.llm.chat(messages)
+    resp = deps.llm_for("guionista").chat(messages)
     history = list(state.get("history", []))
     history.append({"step": "guionista", "words": len(resp.text.split()), "revision": state.get("script_revisions", 0)})
     return {"script": resp.text, "history": history}

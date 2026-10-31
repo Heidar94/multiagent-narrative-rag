@@ -7,7 +7,10 @@ CLI del proyecto: Sistema multi-agente y RAG para la continuidad narrativa (One 
     python main.py index [--backend chroma]   chunking + embeddings + índice vectorial
     python main.py models                     modelos disponibles en LM Studio
     python main.py pilot --profiles qwen gemma   prueba piloto de modelos
+    python main.py                            menú interactivo: elige sistemas (S0/S1/S2/todos), modelos y escenarios
+    python main.py generate -i                lo mismo, explícito
     python main.py generate --run r1 --systems S0 S1 S2 [--profile qwen] [--backend chroma]
+                  [--role-model guionista=gemma26 --role-model revisor=gemma26]   (modelo propio por agente de S2)
     python main.py evaluate --gen results/r1/gen_qwen-chroma.jsonl [--judge gemma]
     python main.py validate-scenarios         comprueba los escenarios contra el grafo (corte, vivos, debutados)
     python main.py stats --run r1             Friedman + Wilcoxon/Holm sobre las puntuaciones
@@ -73,11 +76,37 @@ def cmd_pilot(args, cfg):
     run_pilot(cfg, args.profiles, path_of(cfg, "results") / "pilot.csv")
 
 
+def _parse_role_models(items: list[str] | None) -> dict | None:
+    if not items:
+        return None
+    roles = {}
+    for it in items:
+        role, sep, prof = it.partition("=")
+        if not sep or not prof:
+            raise SystemExit(f"--role-model espera AGENTE=PERFIL (recibido {it!r})")
+        roles[role.strip()] = prof.strip()
+    return roles
+
+
 def cmd_generate(args, cfg):
     from src.pipeline import generate, load_scenarios
 
+    if args.interactive:
+        from src.cli_menu import interactive_generate
+
+        params = interactive_generate(cfg, load_scenarios(cfg))
+        if params is None:
+            print("Cancelado.")
+            return
+        scenarios = load_scenarios(cfg, params["scenarios"])
+        generate(cfg, params["run"], params["systems"], params["profile"], params["backend"], scenarios,
+                 role_profiles=params["role_profiles"])
+        return
+    if not args.run:
+        raise SystemExit("Falta --run NOMBRE (o usa -i / --interactive para el menú)")
     scenarios = load_scenarios(cfg, args.scenarios, args.limit)
-    generate(cfg, args.run, args.systems, args.profile, args.backend, scenarios)
+    generate(cfg, args.run, args.systems or ["S0", "S1", "S2"], args.profile, args.backend, scenarios,
+             role_profiles=_parse_role_models(args.role_model))
 
 
 def cmd_evaluate(args, cfg):
@@ -132,7 +161,7 @@ def main():
     cfg_default = None
     p = argparse.ArgumentParser(description="TFM — multi-agente + RAG narrativo (One Piece)")
     p.add_argument("--config", default=cfg_default, help="Ruta a config.yaml (por defecto, la del repo)")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd")
 
     s = sub.add_parser("ingest"); s.add_argument("--xml"); s.add_argument("--max_pages", type=int); s.set_defaults(fn=cmd_ingest)
     s = sub.add_parser("eda"); s.set_defaults(fn=cmd_eda)
@@ -144,8 +173,11 @@ def main():
     s.set_defaults(fn=cmd_index)
     s = sub.add_parser("models"); s.add_argument("--profile"); s.set_defaults(fn=cmd_models)
     s = sub.add_parser("pilot"); s.add_argument("--profiles", nargs="+", default=["qwen", "gemma", "bonsai"]); s.set_defaults(fn=cmd_pilot)
-    s = sub.add_parser("generate"); s.add_argument("--run", required=True)
-    s.add_argument("--systems", nargs="+", default=["S0", "S1", "S2"], choices=["S0", "S1", "S2"])
+    s = sub.add_parser("generate"); s.add_argument("--run")
+    s.add_argument("-i", "--interactive", action="store_true", help="menú por pantalla (sistemas, modelos, escenarios)")
+    s.add_argument("--role-model", action="append", metavar="AGENTE=PERFIL",
+                   help="modelo propio de un agente de S2 (archivista|planificador|guionista|revisor); repetible")
+    s.add_argument("--systems", nargs="+", choices=["S0", "S1", "S2"], help="por defecto, los tres")
     s.add_argument("--profile"); s.add_argument("--backend", choices=["memory", "chroma", "qdrant"])
     s.add_argument("--scenarios", nargs="+"); s.add_argument("--limit", type=int); s.set_defaults(fn=cmd_generate)
     s = sub.add_parser("evaluate"); s.add_argument("--gen", required=True); s.add_argument("--judge")
@@ -154,6 +186,8 @@ def main():
     s = sub.add_parser("stats"); s.add_argument("--run", required=True); s.add_argument("--judge"); s.set_defaults(fn=cmd_stats)
 
     args = p.parse_args()
+    if args.cmd is None:  # sin subcomando: menú interactivo de generación
+        args = p.parse_args(["generate", "-i"] if args.config is None else ["--config", args.config, "generate", "-i"])
     args.fn(args, load_config(args.config))
 
 

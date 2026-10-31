@@ -84,7 +84,7 @@ def run_archivista(state: PipelineState, deps: Deps) -> dict:
                 {"role": "user", "content": "Reúne el contexto canónico necesario para esta premisa."}]
     try:
         for _ in range(cfg.get("archivist_tool_steps", 3)):
-            resp = deps.llm.chat(messages, tools=TOOLS, temperature=0.2, max_tokens=800)
+            resp = deps.llm_for("archivista").chat(messages, tools=TOOLS, temperature=0.2, max_tokens=800)
             if not resp.tool_calls:
                 break
             messages.append(resp.raw_message or {"role": "assistant", "content": resp.text, "tool_calls": resp.tool_calls})
