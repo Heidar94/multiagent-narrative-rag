@@ -6,6 +6,55 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 sigue [SemVer](https://semver.org/lang/es/) en su rama `0.x` (el proyecto aún está en desarrollo: la interfaz de
 línea de comandos y los formatos de `results/` pueden cambiar entre versiones menores).
 
+## [0.5.0] - 2026-12-04
+
+### Añadido
+- Exportación a Markdown legible: `generate` guarda cada historia en `results/<run>/md/<escenario>__<sistema>__<config>.md`
+  (cabecera con escenario, premisa, coste y estado del Revisor + el guion). `python main.py export --run <run>`
+  (o `--gen archivo.jsonl`) hace lo mismo con ejecuciones ya generadas.
+- Longitud del capítulo configurable: `generation.beats_min` / `generation.beats_max` fijan cuántos beats se le piden al
+  Planificador (por defecto 3–5, como antes); con `beats_max` > 5 el prompt habla de «capítulo largo».
+  Junto con `generation.min_words` / `max_words` y `max_tokens` del perfil permite probar capítulos más largos.
+
+- Hechos del canon añadidos al dossier por código (`src/agents/facts.py`, sin LLM):
+  - Muertes: para cada personaje fallecido en el corte, el resumen oficial de su capítulo de muerte y del siguiente
+    (quién, dónde y cómo) en «HECHOS INMUTABLES», para que el Guionista y el Revisor no inventen la escena.
+    Se recalcula cuando el Verificador del plan añade personajes.
+  - Relaciones: el grafo guarda las apariciones conjuntas «en presente» de cada par de personajes
+    (`graph["co_appearance"]`, `KnowledgeGraph.co_appearance(a, b, N)`). El dossier muestra los pares con primer y último
+    capítulo juntos (se omiten los de más de `agents.relations_max_count`=100 capítulos, que son compañeros de tripulación;
+    máximo `agents.max_relations`=6). Es una aproximación a «se conocen». Requiere reconstruir el grafo (`build-kg`).
+- Los hechos del dossier no llevan el título del capítulo (el modelo lo copiaba como texto de una viñeta: «PORTGAS D. ACE DIES»).
+- `agents.kg_facts` (por defecto `true`): `false` desactiva los hechos de muerte y relaciones para medir su efecto (ablación).
+- `KnowledgeGraph.lookup` devuelve también `death_source` (`override` | `heuristic`).
+- `prompts/fewshot_candidatos/`: 3 fragmentos de ejemplo (acción con gag, flashback emocional, hilo paralelo) adaptados de
+  los capítulos de prueba de Jorge y neutralizados; no se cargan hasta moverlos a `prompts/fewshot/`.
+
+- Calibración humana del juez (`src/eval/blind.py`, `agreement.py`, `report.py`):
+  - `export --blind --run r1 r2 … --out NOMBRE [--seed N] [--scenarios …] [--systems …]` crea en `results/NOMBRE/` los textos
+    anonimizados `blind/T01.md`… (solo corte y premisa; sin sistema, configuración, coste ni estado del Revisor; orden
+    aleatorio con semilla), `blind_key.csv` (T01 → escenario, sistema, configuración, ejecución), `LEEME.md` y una plantilla
+    `annotation/T01.csv` por texto: una fila por afirmación extraída por los jueces (SIN su veredicto), 3 filas `omitida` y
+    los 14 ítems binarios; columnas `humano` (A/C/SE, 0/1) y `gravedad` (alta/baja).
+  - `agreement --annotations results/NOMBRE/annotation --runs r1 r2 … [--judge J]` calcula por juez el kappa de Cohen humano
+    frente a juez (veredictos A/C/SE, C frente al resto y 14 ítems), precisión y recall de las contradicciones (el recall
+    cuenta las omitidas que añade el humano), qué marca el humano en las afirmaciones SIN_EVIDENCIA del juez y si el juez
+    satura los ítems (≥ 95 % true). Escribe `agreement.md`, `agreement.json` y `disagreements.csv`.
+  - El juez guarda `n_supported`, `n_unsupported` y `contradiction_rate_upper` = (contradichas + SIN_EVIDENCIA) / total
+    (cota pesimista); las puntuaciones antiguas se completan desde sus `verdicts`.
+  - `stats --run r1 r2 … [--judge J] [--out DIR]` (ahora admite varias ejecuciones) añade la cota pesimista a las métricas,
+    comprueba si ordena los sistemas igual que la tasa principal (`ranking_cota_pesimista` en `stats.json`) y escribe la
+    tabla por escenario y sistema con tiempo y estado del Revisor en `by_scenario.csv` y `by_scenario.md`.
+
+### Corregido
+- Si el Planificador no devuelve un JSON válido tras los reintentos (pasó con Qwen en `enies_01`: el capítulo salía vacío con
+  «'beats' debe ser una lista de 3 a 5 elementos»), el pipeline sigue con un plan de un solo beat construido con la premisa y
+  lo anota en el informe (`planificador_fallback`). Además se aceptan hasta 12 beats, en vez de rechazar los planes que
+  se pasan del rango pedido.
+
+### Cambiado
+- El mensaje de error de `validate_plan` repite el rango de beats realmente pedido (antes decía siempre «de 3 a 5»).
+
 ## [0.4.0] - 2026-10-31
 
 ### Añadido

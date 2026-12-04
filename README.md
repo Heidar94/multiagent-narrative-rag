@@ -31,7 +31,11 @@ python main.py generate --run r1 --systems S0 S1 S2 --profile qwen --backend chr
 python main.py                      # menú interactivo: elegir S0 / S1 / S2 / todos, modelo, escenarios
 python main.py generate --run r2 --systems S2 --profile qwen --role-model guionista=gemma26 --role-model revisor=gemma26
 python main.py evaluate --gen results/r1/gen_qwen-chroma.jsonl --judge gemma
-python main.py stats --run r1
+python main.py stats --run r1 r2     # Friedman/Wilcoxon, tabla por escenario (CSV y MD) y orden con la cota pesimista
+python main.py export --run r1       # historias en Markdown legible (results/r1/md/)
+# Calibración humana del juez (12 textos): textos anonimizados + plantillas de anotación, y kappa por juez
+python main.py export --blind --run r1 r2 --out calibracion
+python main.py agreement --annotations results/calibracion/annotation --runs r1 r2
 ```
 
 Antes de generar: arranca LM Studio con el servidor local (`http://localhost:1234/v1`) y ajusta los

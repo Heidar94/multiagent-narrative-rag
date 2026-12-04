@@ -136,6 +136,7 @@ def test_judge_scores(deps):
     res = {"scenario_id": "t1", "system": "S0", "script": BAD_SCRIPT, "metrics": {"wall_seconds": 3}}
     sc = judge.score(res, SCENARIO, "cfg")
     assert sc["n_claims"] == 2 and sc["n_contradicted"] == 1 and sc["contradiction_rate"] == 0.5
+    assert (sc["n_supported"], sc["n_unsupported"], sc["contradiction_rate_upper"]) == (1, 0, 0.5)
     assert sc["temporal_violations"] == 1 and sc["consistency_score"] == 1.0 and sc["words"] > 5
 
 
@@ -293,3 +294,92 @@ def test_interactive_menu_systems_and_roles(cfg):
     assert p["scenarios"] == ["b"]
     # cancelar al confirmar
     assert run(["3", "", "n", "", "", "", "n"]) is None
+
+
+def test_export_markdown_and_generate_writes_md(tmp_path, deps, cfg):
+    from src.export import export_file, story_to_markdown
+    from src.pipeline import generate
+
+    cfg2 = json.loads(json.dumps(cfg))
+    cfg2["paths"]["results"] = str(tmp_path)
+    out = generate(cfg2, "r1", ["S0"], "qwen", "memory", [SCENARIO], deps=deps)
+    md = list((tmp_path / "r1" / "md").glob("*.md"))
+    assert len(md) == 1 and md[0].name.startswith(f"{SCENARIO['id']}__S0__qwen-memory")
+    text = md[0].read_text(encoding="utf-8")
+    assert "**Sistema:** S0" in text and "---" in text and "# " in text
+    # reexportar desde el jsonl (historias ya generadas) con los datos del escenario
+    paths = export_file(out, {SCENARIO["id"]: SCENARIO})
+    assert len(paths) == 1 and f"**Escenario:** {SCENARIO['id']}" in paths[0].read_text(encoding="utf-8")
+    err = story_to_markdown({"scenario_id": "x", "system": "S2", "script": "", "report": {"error": "boom"}})
+    assert "ERROR" in err and "sin guion" in err
+
+
+def test_plan_beats_range_from_config(deps, cfg):
+    import pytest
+    from src.agents.planificador import validate_plan
+
+    too_many = {"beats": [{"resumen": f"b{i}"} for i in range(13)]}
+    with pytest.raises(ValueError, match="6 a 8"):
+        validate_plan(too_many, beats_range=(6, 8))
+    assert len(validate_plan({"beats": [{"resumen": f"b{i}"} for i in range(7)]}, beats_range=(6, 8))["beats"]) == 7
+
+
+def test_death_facts_and_relations_in_dossier(kg):
+    from src.agents.facts import attach_kg_facts
+    from src.agents.state import dossier_to_text
+
+    summaries = {5: {"title": "Fire Fist", "short": "Ace debuts."},
+                 6: {"title": "Last Day", "short": "Ace dies protecting Luffy from Akainu."},
+                 7: {"title": "Later", "short": "Spoiler after the cut."}}
+    ents = [kg.lookup(n, 6) for n in ("Monkey D. Luffy", "Portgas D. Ace", "Nami")]
+    d = attach_kg_facts({"entities": ents}, kg, summaries, 6, {})
+    # la muerte trae el resumen de su capítulo, sin pasarse del corte (el cap. 7 no entra)
+    assert [f["chapter"] for f in d["death_facts"]["Portgas D. Ace"]] == [6]
+    text = dossier_to_text(d)
+    assert "Akainu" in text and "no inventes otra causa" in text and "Spoiler after the cut" not in text
+    # relaciones: Luffy y Ace coinciden en el cap. 5 (en el 6 Ace sale en flashback, no cuenta)
+    pairs = {(r["a"], r["b"]): r for r in d["relations"]}
+    luffy_ace = pairs[("Monkey D. Luffy", "Portgas D. Ace")]
+    assert (luffy_ace["first"], luffy_ace["last"], luffy_ace["count"]) == (5, 5, 1)
+    assert "Historia compartida" in text and "han coincidido" in text
+    # el grafo respeta el corte: antes del cap. 5 no han coincidido
+    assert kg.co_appearance("Luffy", "Ace", 4) is None
+    # pares con muchos capítulos juntos (tripulación) se omiten
+    d2 = attach_kg_facts({"entities": ents}, kg, summaries, 6, {"relations_max_count": 0})
+    assert d2["relations"] == []
+
+
+def test_kg_facts_can_be_disabled(kg):
+    from src.agents.facts import attach_kg_facts
+    from src.agents.state import dossier_to_text
+
+    ents = [kg.lookup(n, 6) for n in ("Monkey D. Luffy", "Portgas D. Ace")]
+    d = attach_kg_facts({"entities": ents}, kg, {6: {"title": "Last Day", "short": "Ace dies."}}, 6, {"kg_facts": False})
+    assert d["death_facts"] == {} and d["relations"] == []
+    assert "Resumen oficial" not in dossier_to_text(d) and "Historia compartida" not in dossier_to_text(d)
+
+
+def test_dossier_facts_do_not_include_chapter_titles(kg):
+    from src.agents.facts import attach_kg_facts
+    from src.agents.state import dossier_to_text
+
+    ents = [kg.lookup(n, 6) for n in ("Monkey D. Luffy", "Portgas D. Ace")]
+    d = attach_kg_facts({"entities": ents}, kg, {5: {"title": "Fire Fist", "short": "Ace debuts."},
+                                                 6: {"title": "Portgas D. Ace Dies", "short": "Ace dies."}}, 6, {})
+    text = dossier_to_text(d)
+    assert "Portgas D. Ace Dies" not in text and "Fire Fist" not in text   # el modelo copiaba los títulos a las viñetas
+    assert "Ace dies." in text
+
+
+def test_planner_falls_back_when_json_is_never_valid(deps):
+    from src.agents.planificador import run_planificador, validate_plan
+    from src.llm.fake import FakeLLM
+
+    deps.role_llms = {"planificador": FakeLLM(lambda m: "esto no es JSON")}
+    state = {"chapter_cut": 6, "premise": "Luffy y Nami discuten.", "character_hints": ["Monkey D. Luffy"],
+             "dossier": {"entities": []}, "history": []}
+    out = run_planificador(state, deps)
+    assert len(out["plan"]["beats"]) == 1 and out["plan"]["beats"][0]["resumen"] == "Luffy y Nami discuten."
+    assert out["history"][-1]["step"] == "planificador_fallback"
+    # y un plan con 10 beats ya no se rechaza por pasarse del rango pedido (3-5)
+    assert len(validate_plan({"beats": [{"resumen": f"b{i}"} for i in range(10)]})["beats"]) == 10

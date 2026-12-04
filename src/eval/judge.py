@@ -97,6 +97,7 @@ class Judge:
             claims = []
         verdicts = [self.verify(c, chapter) for c in claims]
         n_contra = sum(v["veredicto"] == "CONTRADICHA" for v in verdicts)
+        n_unsup = sum(v["veredicto"] == "SIN_EVIDENCIA" for v in verdicts)
         items = self.checklist(script, scenario)
 
         def mean(keys: list[str]) -> float | None:
@@ -106,7 +107,10 @@ class Judge:
         return {
             "scenario_id": result["scenario_id"], "system": result["system"], "config": config, "judge": self.name,
             "n_claims": len(claims), "n_contradicted": n_contra,
+            "n_supported": len(claims) - n_contra - n_unsup, "n_unsupported": n_unsup,
             "contradiction_rate": round(n_contra / len(claims), 4) if claims else None,
+            # cota pesimista: toda afirmación SIN_EVIDENCIA se cuenta como contradicha
+            "contradiction_rate_upper": round((n_contra + n_unsup) / len(claims), 4) if claims else None,
             "temporal_violations": len(kg_res["errors"]), "temporal_warnings": len(kg_res["warnings"]),
             "consistency_score": mean(CONSISTENCY_ITEMS), "quality_score": mean(QUALITY_ITEMS),
             "style_score": mean(STYLE_ITEMS), "items": items, "verdicts": verdicts,

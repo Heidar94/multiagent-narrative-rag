@@ -10,6 +10,8 @@ Nodos
 Aristas
   * character --appears_in--> chapter   (note: flashback/cover/corpse/...)
   * character --affiliated_with--> organization   (former: bool)
+Atributo del grafo
+  * ``co_appearance``: {(personaje_a, personaje_b): [capítulos en que aparecen juntos en presente]} (a < b).
 
 ``death_chapter`` (importante para las comprobaciones temporales):
   el infobox solo da el estado *actual* (spoiler respecto a N). Si el estado es
@@ -57,6 +59,22 @@ def load_overrides(path: str | Path | None) -> dict:
         with open(path, encoding="utf-8") as f:
             return yaml.safe_load(f) or {}
     return {}
+
+
+def co_appearances(chapters: list[dict], char_titles: set[str], redirects_ci: dict[str, str]) -> dict[tuple[str, str], list[int]]:
+    """Capítulos en los que dos personajes aparecen "en presente" a la vez (sin flashbacks ni portadas).
+
+    Es una aproximación a "se conocen": coincidir en un capítulo no prueba que hayan hablado.
+    """
+    from itertools import combinations
+
+    pairs: dict[tuple[str, str], list[int]] = {}
+    for a in sorted(chapters, key=lambda c: c["chapter"]):
+        here = sorted({_canonical(ch["name"], redirects_ci) for ch in a.get("characters", [])
+                       if is_present_note(ch["note"])} & char_titles)
+        for pair in combinations(here, 2):
+            pairs.setdefault(pair, []).append(a["chapter"])
+    return pairs
 
 
 def build_graph(
@@ -144,6 +162,7 @@ def build_graph(
         if target in g and g.nodes[target].get("type") in ("character", "organization"):
             g.nodes[target].setdefault("redirects", []).append(alias)
 
+    g.graph["co_appearance"] = co_appearances(chapters, char_titles, redirects_ci)
     g.graph["max_chapter"] = max((a["chapter"] for a in chapters), default=0)
     return g
 

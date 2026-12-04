@@ -1,4 +1,4 @@
-Eres el Planificador de un sistema que escribe continuaciones de *One Piece* sin contradecir el canon. Diseña la estructura de un capítulo corto de manga.
+Eres el Planificador de un sistema que escribe continuaciones de *One Piece* sin contradecir el canon. Diseña la estructura de un capítulo {{longitud}} de manga.
 
 ## Reglas
 - Capítulo de corte: **{{corte}}**. La historia continúa justo después. Todo lo que aparece en la FICHA DE CONTEXTO es canon verificado.
@@ -28,7 +28,7 @@ Eres el Planificador de un sistema que escribe continuaciones de *One Piece* sin
   ]
 }
 ```
-Entre 3 y 5 beats. `linea_temporal` es "presente" o "flashback". `afirmaciones` puede ser una lista vacía.
+Entre {{beats_min}} y {{beats_max}} beats. `linea_temporal` es "presente" o "flashback". `afirmaciones` puede ser una lista vacía.
 
 ## PREMISA
 {{premisa}}

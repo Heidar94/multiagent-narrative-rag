@@ -98,14 +98,19 @@ agents:
   contradiction_blocking: [alta]   # severidades del Revisor-LLM que fuerzan reescribir; las "media" pasan como sugerencia
   style_blocking: [formato_guion, espanol_correcto]   # ítems de estilo que fuerzan reescribir; el resto solo se reporta
   archivist_tool_steps: 3
+  kg_facts: true             # hechos de muerte y relaciones en el dossier (false = ablación)
+  max_relations: 6           # pares de personajes con historia compartida que se muestran en el dossier
+  relations_max_count: 100   # se omiten los pares con más capítulos juntos (compañeros de tripulación)
   # Modelo propio por agente de S2 (vacío = todos usan llm.generator). Agentes: archivista, planificador,
   # guionista, revisor. Ej.: {archivista: qwen, planificador: qwen, guionista: gemma26, revisor: gemma26}
   role_profiles: {}
   use_langgraph: true        # si langgraph no está instalado se usa el ejecutor propio
 
 generation:
-  min_words: 500
+  min_words: 500            # longitud objetivo del guion (se la pedimos al Guionista)
   max_words: 1000
+  beats_min: 3              # beats que se le piden al Planificador (para capítulos más largos: 6–8)
+  beats_max: 5
 
 # --- Evaluación ----------------------------------------------------------------------
 eval:

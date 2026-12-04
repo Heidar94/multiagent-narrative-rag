@@ -13,6 +13,7 @@ from .config import llm_profile, path_of
 from .data.chunker import Chunk, build_chunks
 from .data.summaries import build_chapter_summaries, load_summaries, save_summaries
 from .data.voice_cards import build_voice_cards, load_voice_cards, save_voice_cards
+from .export import export_story
 from .kg.build_graph import build_graph, load_overrides, save_graph
 from .kg.queries import KnowledgeGraph
 from .llm.client import LLMClient
@@ -197,6 +198,10 @@ def generate(cfg: dict, run_id: str, systems: list[str], profile: str | None = N
             res["config"] = config_name
             with open(out, "a", encoding="utf-8") as f:
                 f.write(json.dumps(res, ensure_ascii=False) + "\n")
+            try:  # copia legible en Markdown junto al jsonl; nunca debe romper el lote
+                export_story(res, out_dir, sc)
+            except OSError as e:
+                _log(f"  (no se pudo exportar a Markdown: {e})")
     _log(f"Generación terminada: {out}")
     return out
 

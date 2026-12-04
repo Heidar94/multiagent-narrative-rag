@@ -12,8 +12,11 @@ CLI del proyecto: Sistema multi-agente y RAG para la continuidad narrativa (One 
     python main.py generate --run r1 --systems S0 S1 S2 [--profile qwen] [--backend chroma]
                   [--role-model guionista=gemma26 --role-model revisor=gemma26]   (modelo propio por agente de S2)
     python main.py evaluate --gen results/r1/gen_qwen-chroma.jsonl [--judge gemma]
+    python main.py export --run r1            exporta las historias de una ejecución a Markdown (results/r1/md/)
+    python main.py export --blind --run r1 r2 --out calibracion [--seed 42]   textos anonimizados + plantillas de anotación
+    python main.py agreement --annotations results/calibracion/annotation --runs r1 r2   kappa humano vs cada juez
     python main.py validate-scenarios         comprueba los escenarios contra el grafo (corte, vivos, debutados)
-    python main.py stats --run r1             Friedman + Wilcoxon/Holm sobre las puntuaciones
+    python main.py stats --run r1 [r2 ...]    Friedman + Wilcoxon/Holm, tabla por escenario (CSV/MD) y orden con la cota pesimista
 """
 import argparse
 import json
@@ -115,6 +118,45 @@ def cmd_evaluate(args, cfg):
     evaluate(cfg, args.gen, args.judge, args.backend)
 
 
+def cmd_export(args, cfg):
+    from src.pipeline import load_scenarios
+
+    scenarios = {s["id"]: s for s in load_scenarios(cfg)}
+    runs = args.run or []
+    if args.blind:
+        from src.eval.blind import export_blind
+
+        if not runs or not args.out:
+            raise SystemExit("--blind necesita --run r1 [r2 ...] y --out NOMBRE")
+        res = export_blind(path_of(cfg, "results"), scenarios, runs, args.out, args.seed,
+                           args.scenarios, args.systems)
+        print(f"{res['n']} textos anonimizados en {res['out_dir'] / 'blind'} (instrucciones en LEEME.md; "
+              f"la clave está en blind_key.csv: no abrirla hasta terminar de anotar)")
+        return
+    from src.export import export_file
+
+    if args.gen:
+        files = [Path(args.gen)]
+    elif runs:
+        files = [f for r in runs for f in sorted((path_of(cfg, "results") / r).glob("gen_*.jsonl"))]
+    else:
+        raise SystemExit("Indica --run NOMBRE (todas sus configuraciones) o --gen archivo.jsonl")
+    if not files:
+        raise SystemExit("No hay archivos gen_*.jsonl que exportar")
+    for f in files:
+        paths = export_file(f, scenarios)
+        print(f"{f.name}: {len(paths)} historias -> {f.parent / 'md'}")
+
+
+def cmd_agreement(args, cfg):
+    from src.eval.agreement import compute_agreement
+
+    rep = compute_agreement(path_of(cfg, "results"), Path(args.annotations), args.runs, args.key, args.judge, args.out)
+    out = Path(args.out) if args.out else Path(args.annotations).parent
+    print((out / "agreement.md").read_text(encoding="utf-8"))
+    print(f"Desacuerdos para revisar uno a uno: {out / 'disagreements.csv'} ({len(rep['disagreements'])} filas)")
+
+
 def cmd_validate_scenarios(args, cfg):
     from src.eval.scenarios import validate_all
     from src.kg.queries import KnowledgeGraph
@@ -136,25 +178,31 @@ def cmd_validate_scenarios(args, cfg):
 def cmd_stats(args, cfg):
     import pandas as pd
 
+    from src.eval.report import load_gen_index, load_scores, ranking_check, scenario_table, write_tables
     from src.eval.stats import analyze
 
-    run_dir = path_of(cfg, "results") / args.run
-    rows = []
-    for f in sorted(run_dir.glob("scores_*.jsonl")):
-        rows += [json.loads(line) for line in f.read_text(encoding="utf-8").splitlines() if line.strip()]
+    results = path_of(cfg, "results")
+    rows = load_scores(results, args.run, args.judge)
     if not rows:
-        raise SystemExit(f"No hay puntuaciones en {run_dir}")
+        raise SystemExit(f"No hay puntuaciones en {', '.join(args.run)}")
+    out_dir = Path(args.out) if args.out else (results / args.run[0] if len(args.run) == 1 else results / "stats_multi")
     df = pd.DataFrame(rows).drop(columns=["items", "verdicts", "kg_errors"], errors="ignore")
-    if args.judge:
-        df = df[df["judge"] == args.judge]
-    metrics = ["contradiction_rate", "temporal_violations", "consistency_score", "quality_score", "style_score",
-               "tokens", "seconds"]
+    metrics = ["contradiction_rate", "contradiction_rate_upper", "temporal_violations", "consistency_score",
+               "quality_score", "style_score", "tokens", "seconds"]
     report = analyze(df, metrics)
-    out = run_dir / "stats.json"
+    report["ranking_cota_pesimista"] = ranking_check(rows)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / "stats.json"
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    table = scenario_table(rows, load_gen_index(results, args.run))
+    csv_path, md_path = write_tables(table, out_dir)
     for m, r in report.items():
-        print(f"\n{m}: medias {r['means']}  |  Friedman p={r['friedman'].get('p')}")
-    print(f"\nInforme completo: {out}")
+        if m != "ranking_cota_pesimista":
+            print(f"\n{m}: medias {r['means']}  |  Friedman p={r['friedman'].get('p')}")
+    rk = report["ranking_cota_pesimista"]
+    print(f"\nOrden por tasa: {rk.get('primary_order')}  |  por cota pesimista: {rk.get('upper_order')}  ->  "
+          f"{'mismo orden' if rk.get('same_order') else 'ORDEN DISTINTO'}")
+    print(f"Informe completo: {out}\nTabla por escenario: {csv_path} y {md_path}")
 
 
 def main():
@@ -182,8 +230,16 @@ def main():
     s.add_argument("--scenarios", nargs="+"); s.add_argument("--limit", type=int); s.set_defaults(fn=cmd_generate)
     s = sub.add_parser("evaluate"); s.add_argument("--gen", required=True); s.add_argument("--judge")
     s.add_argument("--backend", choices=["memory", "chroma", "qdrant"]); s.set_defaults(fn=cmd_evaluate)
+    s = sub.add_parser("export"); s.add_argument("--run", nargs="+"); s.add_argument("--gen")
+    s.add_argument("--blind", action="store_true", help="textos anonimizados y plantillas de anotación (calibración humana)")
+    s.add_argument("--out", help="con --blind: carpeta de salida dentro de results/"); s.add_argument("--seed", type=int, default=42)
+    s.add_argument("--scenarios", nargs="+"); s.add_argument("--systems", nargs="+", choices=["S0", "S1", "S2"])
+    s.set_defaults(fn=cmd_export)
+    s = sub.add_parser("agreement"); s.add_argument("--annotations", required=True); s.add_argument("--runs", nargs="+", required=True)
+    s.add_argument("--key"); s.add_argument("--judge"); s.add_argument("--out"); s.set_defaults(fn=cmd_agreement)
     s = sub.add_parser("validate-scenarios"); s.set_defaults(fn=cmd_validate_scenarios)
-    s = sub.add_parser("stats"); s.add_argument("--run", required=True); s.add_argument("--judge"); s.set_defaults(fn=cmd_stats)
+    s = sub.add_parser("stats"); s.add_argument("--run", nargs="+", required=True); s.add_argument("--judge")
+    s.add_argument("--out"); s.set_defaults(fn=cmd_stats)
 
     args = p.parse_args()
     if args.cmd is None:  # sin subcomando: menú interactivo de generación

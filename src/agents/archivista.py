@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 
 from ..retrieval.search import format_hit
+from .facts import attach_kg_facts
 from .state import Deps, PipelineState, load_prompt, render
 
 TOOLS = [
@@ -112,4 +113,5 @@ def run_archivista(state: PipelineState, deps: Deps) -> dict:
         "evidence": list(box.hits.values()),
         "tool_trace": tool_trace,
     }
+    attach_kg_facts(dossier, deps.kg, deps.summaries, chapter, cfg)
     return {"dossier": dossier}

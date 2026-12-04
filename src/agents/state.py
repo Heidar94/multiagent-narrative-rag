@@ -129,6 +129,24 @@ def dossier_to_text(dossier: dict, max_evidence_chars: int = 6000) -> str:
         for name in dead:
             out.append(f"- {name} ha muerto. Su muerte es irreversible: nadie pudo ni puede salvarlo, "
                        "y solo puede aparecer en recuerdos o flashbacks.")
+            facts = (dossier.get("death_facts") or {}).get(name) or []
+            for f in facts:
+                est = " (capítulo estimado)" if f.get("estimated") and f is facts[0] else ""
+                # sin el título del capítulo: el modelo lo copiaba como texto dentro de una viñeta
+                out.append(f"  - Resumen oficial, cap. {f['chapter']}{est}: {f['short']}")
+            if facts:
+                out.append("  Si muestras esta muerte, que coincida con ese resumen (quién, dónde y cómo); "
+                           "no inventes otra causa ni otros responsables.")
+    if dossier.get("relations"):
+        out.append("\n### Historia compartida entre los personajes (apariciones conjuntas en el canon hasta el corte)")
+        for r in dossier["relations"]:
+            trato = "ya se conocen" if r["count"] >= 3 else "han coincidido"
+            line = (f"- {r['a']} y {r['b']}: {trato} (primera vez en el cap. {r['first']}, "
+                    f"última en el cap. {r['last']}; {r['count']} capítulos juntos).")
+            if r.get("first_short"):
+                line += f" Resumen de ese capítulo: {r['first_short'][:220]}"
+            out.append(line)
+        out.append("No los presentes como desconocidos ni contradigas lo que ya compartieron.")
     if dossier.get("recent_chapters"):
         out.append("\n### Últimos capítulos (resumen)")
         for c in dossier["recent_chapters"]:

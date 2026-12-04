@@ -128,6 +128,15 @@ class KnowledgeGraph:
                 out.append(u)
         return out
 
+    def co_appearance(self, a: str, b: str, chapter: int) -> dict | None:
+        """Apariciones conjuntas (en presente) de dos personajes hasta el capítulo N: primera, última y nº de capítulos."""
+        na, nb = self.resolve(a), self.resolve(b)
+        if not na or not nb or na == nb:
+            return None
+        chs = self.g.graph.get("co_appearance", {}).get(tuple(sorted((na, nb))))
+        chs = [c for c in (chs or []) if c <= chapter]
+        return {"first": chs[0], "last": chs[-1], "count": len(chs)} if chs else None
+
     def lookup(self, name: str, chapter: int) -> dict | None:
         """Ficha de hechos exactos de un personaje en el capítulo de corte N."""
         n = self.resolve(name)
@@ -143,6 +152,7 @@ class KnowledgeGraph:
             "status_at_cut": self.status_at(n, chapter),
             "debut_chapter": d.get("debut_chapter"),
             "death_chapter": d.get("death_chapter") if d.get("status") == "deceased" else None,
+            "death_source": d.get("death_source") if d.get("status") == "deceased" else None,
             "last_seen_present": d.get("last_present_chapter"),
             "affiliations": [a["organization"] for a in affs if not a["former"]],
             "former_affiliations": [a["organization"] for a in affs if a["former"]],
