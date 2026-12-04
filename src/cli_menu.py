@@ -15,13 +15,18 @@ def _ask(prompt: str, default: str = "", read: Callable[[str], str] = input) -> 
 
 
 def _pick_many(options: list[str], answer: str) -> list[str]:
-    """'1,3' o '1 3' -> elementos de ``options`` (1-based); respuesta no válida -> []."""
+    """'1,3', '1 3' o '2-4' -> elementos de ``options`` (1-based); respuesta no válida -> []."""
     chosen: list[str] = []
     for tok in answer.replace(",", " ").split():
-        if not tok.isdigit() or not 1 <= int(tok) <= len(options):
+        lo, sep, hi = tok.partition("-")
+        if not lo.isdigit() or (sep and not hi.isdigit()):
             return []
-        if options[int(tok) - 1] not in chosen:
-            chosen.append(options[int(tok) - 1])
+        a, b = int(lo), int(hi) if sep else int(lo)
+        if not 1 <= a <= b <= len(options):
+            return []
+        for i in range(a, b + 1):
+            if options[i - 1] not in chosen:
+                chosen.append(options[i - 1])
     return chosen
 
 

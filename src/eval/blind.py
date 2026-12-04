@@ -95,9 +95,24 @@ def _write_annotation(path: Path, claims: list[str]) -> None:
         w.writerows(rows)
 
 
+def has_annotations(out_dir: Path) -> bool:
+    """¿Hay alguna anotación humana ya rellenada en ``out_dir/annotation``?"""
+    for p in sorted((Path(out_dir) / "annotation").glob("T*.csv")):
+        with open(p, encoding="utf-8-sig", newline="") as f:
+            if any((row.get("humano") or "").strip() for row in csv.DictReader(f)):
+                return True
+    return False
+
+
 def export_blind(results_dir: Path, scenarios: dict[str, dict], runs: list[str], out_name: str, seed: int = 42,
-                 only_scenarios: list[str] | None = None, only_systems: list[str] | None = None) -> dict:
-    """Devuelve ``{"out_dir", "n", "key"}``; ``key`` es la lista de filas de ``blind_key.csv``."""
+                 only_scenarios: list[str] | None = None, only_systems: list[str] | None = None,
+                 force: bool = False) -> dict:
+    """Devuelve ``{"out_dir", "n", "key"}``; ``key`` es la lista de filas de ``blind_key.csv``.
+
+    Se niega a sobrescribir una carpeta con anotaciones ya rellenadas (``force=True`` para hacerlo igualmente).
+    """
+    if not force and has_annotations(Path(results_dir) / out_name):
+        raise ValueError(f"results/{out_name} ya contiene anotaciones rellenadas: usa otro nombre (o --force)")
     stories = collect_stories(results_dir, runs, only_scenarios, only_systems)
     if not stories:
         raise ValueError("No hay historias con guion en las ejecuciones indicadas")

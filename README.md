@@ -18,24 +18,29 @@ pip install -r requirements.txt
 python -m pytest tests -q            # no necesita LM Studio ni GPU
 ```
 
-Pipeline (cada paso es un subcomando de `main.py`):
+**Lo más cómodo es el menú principal**: `python main.py` (o `python main.py menu`) ofrece todas las tareas
+—generar, evaluar, estadística, exportar a Markdown, calibración humana del juez, EDA, grafo de conocimiento, corpus,
+índice vectorial y modelos de LM Studio—, comprueba lo que falta y pide confirmación en lo costoso o destructivo.
+
+Pipeline (cada paso es también un subcomando de `main.py`):
 
 ```bash
 python main.py ingest                # XML -> data/onepiece_clean.jsonl (+ redirects.json, CSV de metadatos)
 python main.py eda                   # gráficas + informe en eda_results/
 python main.py build-kg              # grafo NetworkX, resúmenes, fichas de voz y chunks (sin LLM)
+python main.py build-kg --no-voice-cards --no-chunks   # solo grafo y resúmenes (conserva las fichas de voz editadas)
 python main.py index --backend chroma    # embeddings BGE-M3 + índice (también: qdrant, memory)
 python main.py models                # modelos que ve LM Studio -> copia los ids a config.yaml
 python main.py pilot --profiles qwen gemma bonsai
 python main.py generate --run r1 --systems S0 S1 S2 --profile qwen --backend chroma
-python main.py                      # menú interactivo: elegir S0 / S1 / S2 / todos, modelo, escenarios
+python main.py generate -i          # solo el menú de generación: elegir S0 / S1 / S2 / todos, modelo, escenarios
 python main.py generate --run r2 --systems S2 --profile qwen --role-model guionista=gemma26 --role-model revisor=gemma26
 python main.py evaluate --gen results/r1/gen_qwen-chroma.jsonl --judge gemma
 python main.py stats --run r1 r2     # Friedman/Wilcoxon, tabla por escenario (CSV y MD) y orden con la cota pesimista
 python main.py export --run r1       # historias en Markdown legible (results/r1/md/)
 # Calibración humana del juez (12 textos): textos anonimizados + plantillas de anotación, y kappa por juez
 python main.py export --blind --run r1 r2 --out calibracion
-python main.py agreement --annotations results/calibracion/annotation --runs r1 r2
+python main.py agreement --annotations results/calibracion/annotation   # --runs es opcional (sale de blind_key.csv)
 ```
 
 Antes de generar: arranca LM Studio con el servidor local (`http://localhost:1234/v1`) y ajusta los

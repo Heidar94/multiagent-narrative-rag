@@ -90,11 +90,19 @@ def _agree_for_judge(judge: str, annotations: dict[str, list[dict]], key: dict, 
     }
 
 
-def compute_agreement(results_dir: Path, annotations_dir: Path, runs: list[str], key_path: Path | None = None,
-                      judge: str | None = None, out_dir: Path | None = None) -> dict:
+def runs_from_key(path: Path) -> list[str]:
+    """Ejecuciones de las que salen los textos de ``blind_key.csv`` (sin repetidos, en orden)."""
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        return list(dict.fromkeys(r["run"] for r in csv.DictReader(f) if r.get("run")))
+
+
+def compute_agreement(results_dir: Path, annotations_dir: Path, runs: list[str] | None = None,
+                      key_path: Path | None = None, judge: str | None = None, out_dir: Path | None = None) -> dict:
     annotations_dir = Path(annotations_dir)
     out_dir = Path(out_dir) if out_dir else annotations_dir.parent
-    key = read_key(Path(key_path) if key_path else out_dir / "blind_key.csv")
+    key_file = Path(key_path) if key_path else out_dir / "blind_key.csv"
+    key = read_key(key_file)
+    runs = runs or runs_from_key(key_file)
     annotations = {p.stem: read_annotation(p) for p in sorted(annotations_dir.glob("T*.csv"))}
     rows = load_scores(Path(results_dir), runs, judge)
     judges = sorted({r["judge"] for r in rows})

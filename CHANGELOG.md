@@ -6,6 +6,25 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 sigue [SemVer](https://semver.org/lang/es/) en su rama `0.x` (el proyecto aún está en desarrollo: la interfaz de
 línea de comandos y los formatos de `results/` pueden cambiar entre versiones menores).
 
+## [0.6.0] - 2026-12-05
+
+### Añadido
+- Menú principal (`python main.py` o `python main.py menu`) con todas las tareas del proyecto, sin recordar los comandos:
+  generar historias, evaluar con un juez, estadística y tablas, exportar a Markdown, calibración humana del juez (crear
+  textos ciegos y calcular el kappa), y, en «Datos y grafo», el EDA, crear o actualizar el grafo de conocimiento,
+  extraer el corpus, el índice vectorial y la validación de escenarios; en «LM Studio y modelos», listar modelos y el piloto.
+  Muestra el estado (corpus, grafo, índice, LM Studio, nº de ejecuciones), comprueba lo que cada acción necesita y cómo
+  crearlo (p. ej. el EDA ofrece extraer antes el corpus), pide confirmación en las costosas o destructivas y, si una
+  acción falla, muestra el error y vuelve al menú. Cada acción llama al mismo `cmd_*` que la línea de comandos.
+  `python main.py generate -i` sigue abriendo solo el menú de generación. En las listas se admiten rangos (`2-4`).
+- `build-kg --no-voice-cards` y `--no-chunks`: reconstruyen el grafo y los resúmenes conservando `voice_cards.json`
+  (borrador que se revisa a mano) y los chunks. Los archivos que se sobrescriben (`kg.pkl`, `voice_cards.json`) dejan una copia `.bak`.
+- `agreement` ya no exige `--runs`: toma las ejecuciones de `blind_key.csv`.
+
+### Corregido
+- `export --blind` se niega a sobrescribir una carpeta de calibración que ya tiene anotaciones rellenadas (`--force` para
+  hacerlo igualmente).
+
 ## [0.5.0] - 2026-12-04
 
 ### Añadido

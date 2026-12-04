@@ -3,12 +3,13 @@ CLI del proyecto: Sistema multi-agente y RAG para la continuidad narrativa (One 
 
     python main.py ingest [--max_pages N]     extracción v2 + limpieza (XML -> JSONL)
     python main.py eda                        análisis exploratorio
-    python main.py build-kg                   grafo NetworkX + resúmenes + fichas de voz (sin LLM)
+    python main.py build-kg [--no-voice-cards] [--no-chunks]   grafo NetworkX + resúmenes + fichas de voz + chunks (sin LLM)
     python main.py index [--backend chroma]   chunking + embeddings + índice vectorial
     python main.py models                     modelos disponibles en LM Studio
     python main.py pilot --profiles qwen gemma   prueba piloto de modelos
-    python main.py                            menú interactivo: elige sistemas (S0/S1/S2/todos), modelos y escenarios
-    python main.py generate -i                lo mismo, explícito
+    python main.py                            MENÚ PRINCIPAL: generar, evaluar, resultados, calibración, EDA, grafo, índice...
+    python main.py menu                       lo mismo, explícito
+    python main.py generate -i                solo el menú de generación (sistemas S0/S1/S2/todos, modelos, escenarios)
     python main.py generate --run r1 --systems S0 S1 S2 [--profile qwen] [--backend chroma]
                   [--role-model guionista=gemma26 --role-model revisor=gemma26]   (modelo propio por agente de S2)
     python main.py evaluate --gen results/r1/gen_qwen-chroma.jsonl [--judge gemma]
@@ -47,8 +48,9 @@ def cmd_eda(args, cfg):
 def cmd_build_kg(args, cfg):
     from src.pipeline import step_build_kg, step_chunks
 
-    step_build_kg(cfg)
-    step_chunks(cfg)
+    step_build_kg(cfg, voice_cards=not getattr(args, "no_voice_cards", False))
+    if not getattr(args, "no_chunks", False):
+        step_chunks(cfg)
 
 
 def cmd_index(args, cfg):
@@ -128,8 +130,11 @@ def cmd_export(args, cfg):
 
         if not runs or not args.out:
             raise SystemExit("--blind necesita --run r1 [r2 ...] y --out NOMBRE")
-        res = export_blind(path_of(cfg, "results"), scenarios, runs, args.out, args.seed,
-                           args.scenarios, args.systems)
+        try:
+            res = export_blind(path_of(cfg, "results"), scenarios, runs, args.out, args.seed,
+                               args.scenarios, args.systems, force=getattr(args, "force", False))
+        except ValueError as e:
+            raise SystemExit(str(e))
         print(f"{res['n']} textos anonimizados en {res['out_dir'] / 'blind'} (instrucciones en LEEME.md; "
               f"la clave está en blind_key.csv: no abrirla hasta terminar de anotar)")
         return
@@ -151,7 +156,10 @@ def cmd_export(args, cfg):
 def cmd_agreement(args, cfg):
     from src.eval.agreement import compute_agreement
 
-    rep = compute_agreement(path_of(cfg, "results"), Path(args.annotations), args.runs, args.key, args.judge, args.out)
+    try:
+        rep = compute_agreement(path_of(cfg, "results"), Path(args.annotations), args.runs, args.key, args.judge, args.out)
+    except FileNotFoundError as e:
+        raise SystemExit(f"No encuentro {e.filename}: ¿es la carpeta annotation de una calibración creada con export --blind?")
     out = Path(args.out) if args.out else Path(args.annotations).parent
     print((out / "agreement.md").read_text(encoding="utf-8"))
     print(f"Desacuerdos para revisar uno a uno: {out / 'disagreements.csv'} ({len(rep['disagreements'])} filas)")
@@ -213,7 +221,11 @@ def main():
 
     s = sub.add_parser("ingest"); s.add_argument("--xml"); s.add_argument("--max_pages", type=int); s.set_defaults(fn=cmd_ingest)
     s = sub.add_parser("eda"); s.set_defaults(fn=cmd_eda)
-    s = sub.add_parser("build-kg"); s.set_defaults(fn=cmd_build_kg)
+    s = sub.add_parser("build-kg")
+    s.add_argument("--no-voice-cards", dest="no_voice_cards", action="store_true",
+                   help="conserva voice_cards.json (borrador que se revisa a mano) en vez de regenerarlo")
+    s.add_argument("--no-chunks", dest="no_chunks", action="store_true", help="no vuelve a trocear el corpus")
+    s.set_defaults(fn=cmd_build_kg)
     s = sub.add_parser("index"); s.add_argument("--backend", choices=["memory", "chroma", "qdrant"])
     s.add_argument("--rechunk", action="store_true")
     s.add_argument("--copy-from", dest="copy_from", choices=["chroma", "memory"],
@@ -234,17 +246,29 @@ def main():
     s.add_argument("--blind", action="store_true", help="textos anonimizados y plantillas de anotación (calibración humana)")
     s.add_argument("--out", help="con --blind: carpeta de salida dentro de results/"); s.add_argument("--seed", type=int, default=42)
     s.add_argument("--scenarios", nargs="+"); s.add_argument("--systems", nargs="+", choices=["S0", "S1", "S2"])
+    s.add_argument("--force", action="store_true", help="con --blind: sobrescribe aunque ya haya anotaciones rellenadas")
     s.set_defaults(fn=cmd_export)
-    s = sub.add_parser("agreement"); s.add_argument("--annotations", required=True); s.add_argument("--runs", nargs="+", required=True)
+    s = sub.add_parser("agreement"); s.add_argument("--annotations", required=True)
+    s.add_argument("--runs", nargs="+", help="por defecto, las de blind_key.csv")
     s.add_argument("--key"); s.add_argument("--judge"); s.add_argument("--out"); s.set_defaults(fn=cmd_agreement)
     s = sub.add_parser("validate-scenarios"); s.set_defaults(fn=cmd_validate_scenarios)
     s = sub.add_parser("stats"); s.add_argument("--run", nargs="+", required=True); s.add_argument("--judge")
     s.add_argument("--out"); s.set_defaults(fn=cmd_stats)
 
+    sub.add_parser("menu", help="menú principal interactivo (lo mismo que ejecutar sin argumentos)")
+
     args = p.parse_args()
-    if args.cmd is None:  # sin subcomando: menú interactivo de generación
-        args = p.parse_args(["generate", "-i"] if args.config is None else ["--config", args.config, "generate", "-i"])
-    args.fn(args, load_config(args.config))
+    cfg = load_config(args.config)
+    if args.cmd in (None, "menu"):  # sin subcomando: menú principal con todas las tareas
+        from src.main_menu import run_main_menu
+
+        commands = {"ingest": cmd_ingest, "eda": cmd_eda, "build_kg": cmd_build_kg, "index": cmd_index,
+                    "models": cmd_models, "pilot": cmd_pilot, "generate": cmd_generate, "evaluate": cmd_evaluate,
+                    "export": cmd_export, "agreement": cmd_agreement, "validate_scenarios": cmd_validate_scenarios,
+                    "stats": cmd_stats}
+        run_main_menu(cfg, commands)
+        return
+    args.fn(args, cfg)
 
 
 if __name__ == "__main__":

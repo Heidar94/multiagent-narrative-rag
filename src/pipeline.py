@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from datetime import datetime
 from pathlib import Path
 
@@ -34,21 +35,36 @@ def load_articles(cfg: dict) -> list[dict]:
 
 
 # --------------------------------------------------------------------------- datos derivados
-def step_build_kg(cfg: dict) -> dict:
-    """Grafo + resúmenes de capítulo + fichas de voz (todo sin LLM)."""
+def _backup(path: Path) -> None:
+    """Copia ``path`` a ``path.bak`` antes de sobrescribirlo (si existe)."""
+    if path.exists():
+        shutil.copy2(path, path.with_name(path.name + ".bak"))
+
+
+def step_build_kg(cfg: dict, voice_cards: bool = True) -> dict:
+    """Grafo + resúmenes de capítulo + fichas de voz (todo sin LLM).
+
+    ``voice_cards=False`` conserva ``voice_cards.json`` (son un borrador automático que se revisa a mano).
+    Los archivos que se sobrescriben dejan una copia ``.bak``.
+    """
     articles = load_articles(cfg)
     with open(path_of(cfg, "redirects"), encoding="utf-8") as f:
         redirects = json.load(f)
     g = build_graph(articles, redirects, load_overrides(path_of(cfg, "kg_overrides")))
+    _backup(path_of(cfg, "kg"))
     save_graph(g, path_of(cfg, "kg"))
     summaries = build_chapter_summaries(articles)
     save_summaries(summaries, path_of(cfg, "kg").parent / "chapter_summaries.json")
-    cards = build_voice_cards(articles)
-    save_voice_cards(cards, path_of(cfg, "voice_cards"))
+    cards = None
+    if voice_cards:
+        _backup(path_of(cfg, "voice_cards"))
+        cards = build_voice_cards(articles)
+        save_voice_cards(cards, path_of(cfg, "voice_cards"))
     chars = sum(1 for _, d in g.nodes(data=True) if d.get("type") == "character")
     dead = sum(1 for _, d in g.nodes(data=True) if d.get("status") == "deceased")
     info = {"nodes": g.number_of_nodes(), "edges": g.number_of_edges(), "characters": chars,
-            "deceased": dead, "chapter_summaries": len(summaries), "voice_cards": len(cards)}
+            "deceased": dead, "chapter_summaries": len(summaries),
+            "voice_cards": len(cards) if cards is not None else "conservadas"}
     _log(f"Grafo construido: {info}")
     return info
 
