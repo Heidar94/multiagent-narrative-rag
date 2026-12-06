@@ -1,4 +1,4 @@
-# Ejemplos few-shot (escritos por Jorge)
+# Ejemplos few-shot (adaptados de los capítulos de prueba de Jorge)
 
 Coloca aquí 2–3 escenas cortas ORIGINALES (sin copiar texto con copyright) en el formato de
 `prompts/formato_guion.md`, una por archivo `*.md`. Se concatenan automáticamente al prompt del

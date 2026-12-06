@@ -25,7 +25,7 @@ llm:
   timeout: 900            # s por petición (modelos locales + contexto largo)
   retries: 2
   generator: qwen         # perfil usado por todos los agentes (Exp. 1)
-  judge: gemma            # perfil del juez (modelo distinto al generador)
+  judge: qwen             # juez elegido tras la calibración humana del 5/12 (kappa 0,39 frente a 0,29 de gemma26); gemma (12B) satura
   profiles:
     qwen:
       model: qwen/qwen3.5-9b

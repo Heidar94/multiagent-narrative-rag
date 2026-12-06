@@ -21,6 +21,7 @@ CLI del proyecto: Sistema multi-agente y RAG para la continuidad narrativa (One 
 """
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from src.config import load_config, path_of
@@ -161,7 +162,9 @@ def cmd_agreement(args, cfg):
     except FileNotFoundError as e:
         raise SystemExit(f"No encuentro {e.filename}: ¿es la carpeta annotation de una calibración creada con export --blind?")
     out = Path(args.out) if args.out else Path(args.annotations).parent
-    print((out / "agreement.md").read_text(encoding="utf-8"))
+    texto = (out / "agreement.md").read_text(encoding="utf-8")
+    enc = getattr(sys.stdout, "encoding", None) or "utf-8"
+    print(texto.encode(enc, errors="replace").decode(enc))  # κ no cabe en la consola cp1252 de Windows
     print(f"Desacuerdos para revisar uno a uno: {out / 'disagreements.csv'} ({len(rep['disagreements'])} filas)")
 
 
@@ -197,6 +200,9 @@ def cmd_stats(args, cfg):
     df = pd.DataFrame(rows).drop(columns=["items", "verdicts", "kg_errors"], errors="ignore")
     metrics = ["contradiction_rate", "contradiction_rate_upper", "temporal_violations", "consistency_score",
                "quality_score", "style_score", "tokens", "seconds"]
+    if args.por_config:
+        df["system"] = [f"{s} · {c}" if s == "S2" and df.loc[df["system"] == "S2", "config"].nunique() > 1 else s
+                        for s, c in zip(df["system"], df["config"])]
     report = analyze(df, metrics)
     report["ranking_cota_pesimista"] = ranking_check(rows)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -253,7 +259,10 @@ def main():
     s.add_argument("--key"); s.add_argument("--judge"); s.add_argument("--out"); s.set_defaults(fn=cmd_agreement)
     s = sub.add_parser("validate-scenarios"); s.set_defaults(fn=cmd_validate_scenarios)
     s = sub.add_parser("stats"); s.add_argument("--run", nargs="+", required=True); s.add_argument("--judge")
-    s.add_argument("--out"); s.set_defaults(fn=cmd_stats)
+    s.add_argument("--out")
+    s.add_argument("--por-config", action="store_true",
+                   help="una columna por (sistema, configuración): separa S2 Qwen de S2 mixto en vez de promediarlos")
+    s.set_defaults(fn=cmd_stats)
 
     sub.add_parser("menu", help="menú principal interactivo (lo mismo que ejecutar sin argumentos)")
 

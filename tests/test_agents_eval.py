@@ -93,6 +93,7 @@ def test_full_pipeline_corrects_plan_and_script(deps):
     pipe = build_pipeline(deps, use_langgraph=False)  # ejecutor propio (langgraph no es obligatorio)
     res = run_scenario(deps, SCENARIO, pipe)
     rep = res["report"]
+    assert rep["dossier"]["entities"] and "Estado de los personajes" in rep["dossier_text"]   # el informe guarda el dossier
     assert rep["plan_revisions"] == 1        # el plan malo se rehízo una vez
     assert res["plan"]["titulo"] == "Recuerdo"
     assert rep["review"]["approved"] is True
@@ -383,3 +384,13 @@ def test_planner_falls_back_when_json_is_never_valid(deps):
     assert out["history"][-1]["step"] == "planificador_fallback"
     # y un plan con 10 beats ya no se rechaza por pasarse del rango pedido (3-5)
     assert len(validate_plan({"beats": [{"resumen": f"b{i}"} for i in range(10)]})["beats"]) == 10
+
+
+def test_repo_fewshot_is_loaded_into_the_guionista_prompt():
+    from src.agents.state import ROOT, load_fewshot
+
+    text = load_fewshot(ROOT / "prompts")
+    assert text.count("## Escena") == 3 and "[FLASHBACK]" in text and "imita el formato y el tono" in text
+    # solo canon temprano y sin personajes inventados con nombre propio: nada que filtre una época concreta
+    for leak in ("Brook", "Chopper", "Gear", "Sunny", "Mirella", "Grael", "Tobías"):
+        assert leak not in text

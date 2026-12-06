@@ -16,7 +16,7 @@ from .archivista import run_archivista
 from .guionista import run_guionista
 from .planificador import route_after_plan_check, run_planificador, run_verificador_plan
 from .revisor import route_after_review, run_revisor
-from .state import Deps, PipelineState
+from .state import Deps, PipelineState, dossier_to_text
 
 
 class SimplePipeline:
@@ -108,6 +108,9 @@ def run_scenario(deps: Deps, scenario: dict, pipeline=None) -> dict:
             "best_score": state.get("best_score"),
             "entities": [e["name"] for e in state.get("dossier", {}).get("entities", [])],
             "tool_trace": state.get("dossier", {}).get("tool_trace", []),
+            # lo que vieron el Planificador, el Guionista y el Revisor (datos y texto tal cual se les pasó)
+            "dossier": state.get("dossier"),
+            "dossier_text": dossier_to_text(state.get("dossier") or {}),
         },
         "metrics": {**usage, "wall_seconds": round(time.time() - t0, 2)},
     }

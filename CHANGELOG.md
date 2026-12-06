@@ -6,6 +6,28 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 sigue [SemVer](https://semver.org/lang/es/) en su rama `0.x` (el proyecto aún está en desarrollo: la interfaz de
 línea de comandos y los formatos de `results/` pueden cambiar entre versiones menores).
 
+## [0.7.0] - 2026-12-06
+
+### Cambiado
+- Few-shot activado: los 3 fragmentos de `prompts/fewshot_candidatos/` (acción con gag, flashback
+  emocional con viñetas sin texto, hilo paralelo de la Marina) pasan a `prompts/fewshot/` y se añaden al prompt del Guionista
+  de S0, S1 y S2 por igual. Las ejecuciones anteriores (`prueba1`–`prueba25`) se hicieron sin ellos, así que no son
+  comparables con las nuevas.
+- Juez por defecto (`llm.judge` en `config.yaml`): de `gemma` (Gemma 12B, que satura) a `qwen`, elegido tras la calibración
+  humana de 12 textos (κ A/C/SE 0,39 frente a 0,29 de Gemma26; precisión de contradicciones 0,62 frente a 0,50). Ambos jueces
+  detectan pocas de las contradicciones que marca el humano (recall 0,16 y 0,10).
+
+### Añadido
+- El informe de cada ejecución de S2 guarda el dossier (`report["dossier"]`) y su texto tal como lo recibieron los agentes
+  (`report["dossier_text"]`), para poder mostrar un dossier real en la memoria.
+
+- `stats --por-config`: una columna por (sistema, configuración) para separar S2 Qwen de S2 mixto (Exp. 2).
+
+### Corregido
+- `stats` sin `--por-config` promedia las configuraciones de un mismo sistema: con `prueba28` y `prueba29` juntas el «S2»
+  mezclaba S2 Qwen y S2 mixto. El Exp. 1 se calcula con `prueba28` sola y el Exp. 2 con `--por-config`.
+- `agreement` fallaba al imprimir el informe en la consola de Windows (cp1252 no tiene κ) aunque el archivo se generaba.
+
 ## [0.6.0] - 2026-12-05
 
 ### Añadido
